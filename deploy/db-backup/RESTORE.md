@@ -93,7 +93,9 @@ docker compose up -d --no-deps discord-event-service postgres-exporter db-backup
 - Start a backfill by hand only when that window was capped (a dump more than 2 days old) or the chain failed. While the chain runs, the endpoint answers 400 "already in progress". The bot has no published port, so call it from the `observability` network:
 
 ```sh
-docker run --rm --network observability curlimages/curl:latest -s -X POST \
+# The endpoint needs the ops key (#339). -f: a 401/403 fails loudly instead of printing nothing.
+docker run --rm --network observability curlimages/curl:latest -sS -f -X POST \
+  -H "Authorization: Bearer $(grep '^Auth__OpsApiKey=' ~/wojtusdiscord/.env | cut -d= -f2-)" \
   -H 'Content-Type: application/json' -d '{"after": "YYYY-MM-DDTHH:MM:SSZ"}' \
   http://discord-event-service:8080/api/backfill/<guild id>
 ```

@@ -95,6 +95,7 @@ Before the first import, prod needs `MemeIndex__ImportSecret`, `MemeIndex__Chann
 
 ```
 export MEME_IMPORT_SECRET=<import secret>
+export MEME_OPS_KEY=<Auth__OpsApiKey>   # prod only: the import endpoint is behind the Admin gate (#339)
 export MEME_IMPORT_URL=https://<prod host>
 tools/meme-eval/import_run.sh <run dir> batch-0001      # the first batch alone, then the check below
 tools/meme-eval/import_run.sh <run dir>                 # every other 'validated' batch
