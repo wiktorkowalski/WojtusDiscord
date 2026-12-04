@@ -48,7 +48,9 @@ backup() {
     name="wojtusdiscord-$(date -u +%Y-%m-%d)"
     dump="$DUMPS/$name.dump"
     roles="$DUMPS/$name.roles.sql"
-    pg_dump --format=custom --file="$dump.partial" || { rm -f "$dump.partial"; return 1; }
+    # No rows of data_protection_keys: they sign the dashboard login cookie, and a copy of a dump must
+    # not be enough to forge a login. A restored bot makes a new key; everybody logs in again once.
+    pg_dump --format=custom --exclude-table-data=data_protection_keys --file="$dump.partial" || { rm -f "$dump.partial"; return 1; }
     # The archive must be readable before it replaces anything.
     pg_restore --list "$dump.partial" >/dev/null || return 1
     mv "$dump.partial" "$dump" || return 1

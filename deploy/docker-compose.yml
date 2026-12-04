@@ -46,10 +46,6 @@ services:
       Database__AutoMigrate: "true"
       # Shared Tempo from repo `orion` (OTLP/HTTP). Not a secret.
       Telemetry__OtlpTracesEndpoint: http://tempo:4318
-    volumes:
-      # ASP.NET Data Protection keys sign the login cookie (#339). Without the volume every deploy
-      # makes new keys and logs everybody out.
-      - dataprotection_keys:/root/.aspnet/DataProtection-Keys
     # No published port: craftops already holds 8080 on the host, and only Prometheus reaches /metrics.
     networks: [default, observability]
     mem_limit: 2g
@@ -119,4 +115,3 @@ networks:
 
 volumes:
   postgres_data:
-  dataprotection_keys:
