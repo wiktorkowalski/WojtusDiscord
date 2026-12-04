@@ -12,6 +12,7 @@ using DotNetEnv;
 using DSharpPlus;
 using Hangfire;
 using Hangfire.PostgreSql;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Serilog;
@@ -153,6 +154,9 @@ builder.Services.AddSingleton(sp =>
 
 // Discord OAuth gate of the dashboard, /api and /hangfire (#339). Throws on a bad Auth section.
 builder.Services.AddDashboardAuth(builder.Configuration, builder.Environment);
+// The login cookie is signed with the Data Protection key ring. Its default folder lives in the
+// container, so every deploy would make new keys and log everybody out: keep the keys in the database.
+builder.Services.AddDataProtection().PersistKeysToDbContext<DiscordDbContext>();
 
 builder.Services.AddHttpClient();
 builder.Services.AddHealthCheckWebhookClient();
