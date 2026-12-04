@@ -42,6 +42,7 @@ jobs:
     with:
       image-name: ${{ github.repository }}/discord-event-service
       dotnet-project: src/DiscordEventService/DiscordEventService.csproj
+      dotnet-version: "11.0.x"
       dockerfile: src/DiscordEventService/Dockerfile
       # Repo root: the Dockerfile bundles the sibling src/Dashboard SPA.
       context: .
