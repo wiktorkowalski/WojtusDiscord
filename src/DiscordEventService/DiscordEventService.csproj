@@ -37,13 +37,13 @@
     <!-- Conversational assistant (#238, #426, ADR-0007): the official Anthropic SDK and its MEAI
          IChatClient over the Claude API + Langfuse OTel. Microsoft.Extensions.AI stays pinned
          explicitly: the SDK only brings MEAI.Abstractions 10.5.x, and the loop needs the
-         10.7 builder (UseOpenTelemetry). -->
+         builder (UseOpenTelemetry) from the full package, kept on its latest major. -->
     <PackageReference Include="Anthropic" Version="13.17.0" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="11.0.1" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <!-- Metrics (/metrics) + the Tempo trace pipeline. The Prometheus exporter and the process
-         instrumentation ship only as prereleases; they follow the 1.19 family above.
+         instrumentation ship only as prereleases; they follow the 1.21 family above.
          Npgsql.OpenTelemetry stays on the Npgsql version the EF provider resolves. -->
     <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.21.0-beta.1" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
