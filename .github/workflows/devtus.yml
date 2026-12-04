@@ -1,0 +1,114 @@
+name: Devtus preview
+
+# Deploys a PR to Devtuś (https://wojtus.dev) on orion for testing before merge.
+# Opt-in by the `devtus` label: labeling deploys, every push to a labeled PR redeploys,
+# unlabeling / closing / merging puts Devtuś back on :latest (only if it still runs this PR).
+#
+# There is ONE Devtuś and it shares the dev bot token with the local dev bot: while a PR
+# sits on Devtuś, don't boot the dev bot locally. Migrations of the PR stay in the dev DB.
+#
+# The host side: ~/wojtusdiscord-dev/compose.yml takes the image from
+# `${DEVTUS_IMAGE:-ghcr.io/wiktorkowalski/wojtusdiscord/discord-event-service:latest}`.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  DEVTUS_DIR: /home/vicio/wojtusdiscord-dev
+  PR_IMAGE: wojtusdiscord-dev:pr-${{ github.event.pull_request.number }}
+  LATEST_IMAGE: ghcr.io/wiktorkowalski/wojtusdiscord/discord-event-service:latest
+
+jobs:
+  deploy:
+    # Same-repo PRs only: a fork's code must never run on the self-hosted runner.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.action != 'closed' &&
+      github.event.action != 'unlabeled' &&
+      contains(github.event.pull_request.labels.*.name, 'devtus') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'devtus')
+    runs-on: [self-hosted, orion]
+    timeout-minutes: 20
+    # One Devtuś: deploys and reverts never overlap, and none is cancelled halfway.
+    # Job-level, not workflow-level: a run whose jobs are all skipped by `if:` (any push to an
+    # unlabeled PR) must not join the group, or it would evict a pending deploy/revert.
+    # A deploy and a revert of two *different* labeled PRs can still evict each other's pending
+    # run while a third runs: acceptable for a single preview slot, re-label to redeploy.
+    concurrency:
+      group: devtus
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Build image
+        run: |
+          docker build \
+            -f src/DiscordEventService/Dockerfile \
+            --build-arg GIT_SHA=${{ github.event.pull_request.head.sha }} \
+            --label wojtus.devtus=1 \
+            -t "$PR_IMAGE" .
+
+      - name: Deploy to Devtuś
+        working-directory: ${{ env.DEVTUS_DIR }}
+        # --no-deps: only Devtuś itself, never its Postgres.
+        run: DEVTUS_IMAGE="$PR_IMAGE" docker compose up -d --no-deps devtus
+
+      - name: Wait for /health on the PR commit
+        run: |
+          want=${{ github.event.pull_request.head.sha }}
+          for i in $(seq 1 36); do
+            # No jq on the runner needed: /health serializes version.commit as "commit": "<sha>" (indented JSON).
+            if curl -fsS --max-time 5 https://wojtus.dev/health 2>/dev/null | grep -q "\"commit\": *\"$want\""; then echo "Devtuś healthy on $want"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::Devtuś did not report $want within 3 min"
+          docker compose -f "$DEVTUS_DIR/compose.yml" logs --tail 100 devtus
+          exit 1
+
+      - name: Drop superseded Devtuś images
+        if: always()
+        run: docker image prune -f --filter label=wojtus.devtus=1
+
+      - name: Comment on the PR
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.payload.pull_request.number,
+              body: `Devtuś runs this PR at \`${sha}\`: https://wojtus.dev\n\nThe local dev bot must stay off while it does (same token).`,
+            });
+
+  revert:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'devtus')) ||
+       (github.event.action == 'unlabeled' && github.event.label.name == 'devtus'))
+    runs-on: [self-hosted, orion]
+    timeout-minutes: 10
+    concurrency:
+      group: devtus
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ${{ env.DEVTUS_DIR }}
+    steps:
+      - name: Back to :latest if Devtuś still runs this PR
+        run: |
+          current=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q devtus)" 2>/dev/null || true)
+          if [ "$current" != "$PR_IMAGE" ]; then
+            echo "Devtuś runs '$current', not $PR_IMAGE: nothing to revert."
+          else
+            docker compose pull devtus
+            docker compose up -d --no-deps devtus
+          fi
+          docker image rm "$PR_IMAGE" 2>/dev/null || true
+          docker image prune -f --filter label=wojtus.devtus=1
