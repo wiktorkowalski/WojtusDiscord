@@ -61,8 +61,8 @@ jobs:
         run: |
           want=${{ github.event.pull_request.head.sha }}
           for i in $(seq 1 36); do
-            # No jq on the runner needed: /health serializes version.commit as "commit":"<sha>".
-            if curl -fsS --max-time 5 https://wojtus.dev/health 2>/dev/null | grep -q "\"commit\":\"$want\""; then echo "Devtuś healthy on $want"; exit 0; fi
+            # No jq on the runner needed: /health serializes version.commit as "commit": "<sha>" (indented JSON).
+            if curl -fsS --max-time 5 https://wojtus.dev/health 2>/dev/null | grep -q "\"commit\": *\"$want\""; then echo "Devtuś healthy on $want"; exit 0; fi
             sleep 5
           done
           echo "::error::Devtuś did not report $want within 3 min"
