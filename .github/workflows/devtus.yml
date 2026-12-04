@@ -18,11 +18,6 @@ permissions:
   contents: read
   pull-requests: write
 
-# One Devtuś: deploys and reverts never overlap, and none is cancelled halfway.
-concurrency:
-  group: devtus
-  cancel-in-progress: false
-
 env:
   DEVTUS_DIR: /home/vicio/wojtusdiscord-dev
   PR_IMAGE: wojtusdiscord-dev:pr-${{ github.event.pull_request.number }}
@@ -39,6 +34,14 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'devtus')
     runs-on: [self-hosted, orion]
     timeout-minutes: 20
+    # One Devtuś: deploys and reverts never overlap, and none is cancelled halfway.
+    # Job-level, not workflow-level: a run whose jobs are all skipped by `if:` (any push to an
+    # unlabeled PR) must not join the group, or it would evict a pending deploy/revert.
+    # A deploy and a revert of two *different* labeled PRs can still evict each other's pending
+    # run while a third runs: acceptable for a single preview slot, re-label to redeploy.
+    concurrency:
+      group: devtus
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
         with:
@@ -91,6 +94,9 @@ jobs:
        (github.event.action == 'unlabeled' && github.event.label.name == 'devtus'))
     runs-on: [self-hosted, orion]
     timeout-minutes: 10
+    concurrency:
+      group: devtus
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: ${{ env.DEVTUS_DIR }}
