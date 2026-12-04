@@ -3,6 +3,7 @@
 # The owner runs this. A re-run is safe: an 'imported' batch is not sent again.
 #
 #   export MEME_IMPORT_SECRET=<import secret>
+#   export MEME_OPS_KEY=<Auth__OpsApiKey>   # only where Auth:Mode=Discord (prod); a local dev bot needs none
 #   export MEME_IMPORT_URL=https://<prod host>
 #   tools/meme-eval/import_run.sh <run dir> [batch name ...]
 #
@@ -34,7 +35,8 @@ PY
 while IFS=$'\t' read -r name annotations; do
     result="$(dirname "$annotations")/import-result.json"
     http_code=$(curl -sS -o "$result" -w '%{http_code}' -X POST "$base_url/api/ops/meme-annotations/import" \
-        -H "X-Import-Secret: $MEME_IMPORT_SECRET" -H "Content-Type: application/json" \
+        -H "X-Import-Secret: $MEME_IMPORT_SECRET" -H "Authorization: Bearer ${MEME_OPS_KEY:-}" \
+        -H "Content-Type: application/json" \
         --data-binary "@$annotations")
     if [[ $http_code != 2* ]]; then
         echo "$name: HTTP $http_code: $(head -c 300 "$result")" >&2

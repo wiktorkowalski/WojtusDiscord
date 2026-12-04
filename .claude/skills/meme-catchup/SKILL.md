@@ -15,7 +15,7 @@ The owner's request is the go for the whole run, the prod import included. Targe
 
 - Run dir: `src/DiscordEventService/Data/meme-benchmark/opus-run/` (gitignored; `state.json` remembers every batch, so a stopped run resumes with the same commands).
 - Prod DB host, port and password: agent memory `reference_prod_db.md`. Pass the password as `PGPASSWORD` in the environment of the one command that needs it.
-- `MEME_IMPORT_SECRET`: from the environment. Unset → ask the owner once and use his answer for this run only.
+- `MEME_IMPORT_SECRET` and `MEME_OPS_KEY` (prod `Auth__OpsApiKey`, the Admin gate of the import endpoint): from the environment. Unset → ask the owner once and use his answer for this run only.
 
 ## Steps
 

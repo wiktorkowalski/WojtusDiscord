@@ -11,6 +11,7 @@ break the "cut-out face => no people" rule (the count the indexer logs as "Cut-o
 """
 import argparse
 import json
+import os
 import urllib.request
 
 PROMPT_VERSION = "v4"
@@ -18,11 +19,12 @@ CUTOUT_KIND = "cutout_face_or_emote"
 MAX_BATCH_SIZE = 500  # MemeAnnotationImportEndpoints.MaxBatchSize
 
 
-def post(base, secret, batch):
+def post(base, secret, ops_key, batch):
     request = urllib.request.Request(
         f"{base}/api/ops/meme-annotations/import",
         data=json.dumps(batch).encode(),
-        headers={"Content-Type": "application/json", "X-Import-Secret": secret},
+        # The Bearer key passes the Admin gate (Auth:Mode=Discord); a local dev bot ignores it.
+        headers={"Content-Type": "application/json", "X-Import-Secret": secret, "Authorization": f"Bearer {ops_key}"},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=300) as response:
@@ -34,6 +36,7 @@ def main():
     parser.add_argument("report")
     parser.add_argument("--base", default="http://127.0.0.1:5099")
     parser.add_argument("--secret", default="meme-eval-local")
+    parser.add_argument("--ops-key", default=os.environ.get("MEME_OPS_KEY", ""), help="Auth:OpsApiKey; default $MEME_OPS_KEY")
     parser.add_argument("--dry-run", action="store_true", help="count only, send nothing")
     args = parser.parse_args()
 
@@ -75,7 +78,7 @@ def main():
             print(line)
             continue
 
-        results = [post(args.base, args.secret, batch[start:start + MAX_BATCH_SIZE])
+        results = [post(args.base, args.secret, args.ops_key, batch[start:start + MAX_BATCH_SIZE])
                    for start in range(0, len(batch), MAX_BATCH_SIZE)]
         totals = {key: sum(r[key] for r in results) for key in ("imported", "skipped", "rejected")}
         print(f"{line}; imported {totals['imported']}, skipped {totals['skipped']}, rejected {totals['rejected']}")

@@ -148,7 +148,10 @@ internal static class DashboardAuth
                         : MembershipStatus.Unknown;
                     var identity = (ClaimsIdentity)ctx.Principal!.Identity!;
                     identity.AddClaim(new Claim(MemberClaim, status == MembershipStatus.Member ? "true" : "false"));
-                    identity.AddClaim(new Claim(MemberCheckedAtClaim, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+                    // Unknown (bot still cold-syncing) is stamped 0, so the next request asks again
+                    // instead of locking a real member out for the whole recheck interval.
+                    var checkedAt = status == MembershipStatus.Unknown ? 0 : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    identity.AddClaim(new Claim(MemberCheckedAtClaim, checkedAt.ToString(CultureInfo.InvariantCulture)));
                 };
             })
             .AddScheme<AuthenticationSchemeOptions, OpsKeyAuthHandler>(OpsKeyScheme, null);
