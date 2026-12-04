@@ -9,6 +9,9 @@ namespace DiscordEventService.Data;
 
 public sealed class DiscordDbContext(DbContextOptions<DiscordDbContext> options) : DbContext(options)
 {
+    // Key ring that signs the dashboard login cookie (#339). In the database, so a new container keeps the logins.
+    public DbSet<DataProtectionKeyEntity> DataProtectionKeys => Set<DataProtectionKeyEntity>();
+
     public DbSet<GuildEntity> Guilds => Set<GuildEntity>();
     public DbSet<ChannelEntity> Channels => Set<ChannelEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
