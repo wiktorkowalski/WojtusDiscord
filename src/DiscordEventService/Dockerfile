@@ -8,7 +8,7 @@
 # never be emulated. Only the runtime stage resolves to the target platform.
 
 # Stage 1: Build the React/Vite dashboard (output is static files, arch-independent)
-FROM --platform=$BUILDPLATFORM node:20-alpine AS frontend-build
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
 WORKDIR /app/frontend
 COPY src/Dashboard/package*.json ./
 RUN npm ci

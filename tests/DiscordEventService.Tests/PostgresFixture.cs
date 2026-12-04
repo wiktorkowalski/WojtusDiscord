@@ -17,8 +17,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     // uuidv7() default value SQL in the migrations requires PostgreSQL 18. Every class now shares
     // one server's connection budget instead of having a private one, so raise it well clear of the
     // measured peak (63 backends) rather than sitting two thirds into the default 100.
-    private static readonly PostgreSqlContainer Container = new PostgreSqlBuilder()
-        .WithImage("postgres:18")
+    private static readonly PostgreSqlContainer Container = new PostgreSqlBuilder("postgres:18")
         .WithCommand("-c", "max_connections=300")
         .Build();
 

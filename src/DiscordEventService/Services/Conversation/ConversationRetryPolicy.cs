@@ -26,7 +26,7 @@ internal static class ConversationRetryPolicy
     public static bool IsTransient(Exception failure, bool? shouldRetry = null) => failure switch
     {
         AnthropicApiException api => shouldRetry ?? IsTransientStatus((int)api.StatusCode),
-        AnthropicSseException sse => sse.ErrorType
+        AnthropicSseException sse => sse.Type?.Value()
             is ErrorType.OverloadedError or ErrorType.ApiError or ErrorType.RateLimitError or ErrorType.TimeoutError,
         AnthropicIOException => true,
         HttpRequestException or IOException => true,

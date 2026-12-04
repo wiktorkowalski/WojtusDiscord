@@ -1,6 +1,6 @@
 using System.Net;
+using System.Text.Json;
 using Anthropic.Exceptions;
-using Anthropic.Models;
 using DiscordEventService.Configuration;
 using DiscordEventService.Services.Conversation;
 using Xunit;
@@ -46,23 +46,29 @@ public sealed class ConversationRetryPolicyTests
 
     // An `error` event in the stream retries only the types that can pass on their own (#457).
     [Theory]
-    [InlineData(ErrorType.OverloadedError)]
-    [InlineData(ErrorType.ApiError)]
-    [InlineData(ErrorType.RateLimitError)]
-    [InlineData(ErrorType.TimeoutError)]
-    public void IsTransient_SseErrorOfTransientType_IsRetryable(ErrorType type) =>
-        Assert.True(ConversationRetryPolicy.IsTransient(new AnthropicSseException("SSE error") { ErrorType = type }));
+    [InlineData("overloaded_error")]
+    [InlineData("api_error")]
+    [InlineData("rate_limit_error")]
+    [InlineData("timeout_error")]
+    public void IsTransient_SseErrorOfTransientType_IsRetryable(string type) =>
+        Assert.True(ConversationRetryPolicy.IsTransient(SseError(type)));
 
-    // null: a type this SDK version does not know, e.g. request_too_large.
+    // request_too_large: a type this SDK version does not know.
     [Theory]
-    [InlineData(ErrorType.InvalidRequestError)]
-    [InlineData(ErrorType.AuthenticationError)]
-    [InlineData(ErrorType.PermissionError)]
-    [InlineData(ErrorType.NotFoundError)]
-    [InlineData(ErrorType.BillingError)]
-    [InlineData(null)]
-    public void IsTransient_SseErrorOfOtherType_IsTerminal(ErrorType? type) =>
-        Assert.False(ConversationRetryPolicy.IsTransient(new AnthropicSseException("SSE error") { ErrorType = type }));
+    [InlineData("invalid_request_error")]
+    [InlineData("authentication_error")]
+    [InlineData("permission_error")]
+    [InlineData("not_found_error")]
+    [InlineData("billing_error")]
+    [InlineData("request_too_large")]
+    public void IsTransient_SseErrorOfOtherType_IsTerminal(string type) =>
+        Assert.False(ConversationRetryPolicy.IsTransient(SseError(type)));
+
+    // The SDK reads the type from the error event's JSON body.
+    private static AnthropicSseException SseError(string type) => new("SSE error")
+    {
+        Body = JsonDocument.Parse($$$"""{"type":"error","error":{"type":"{{{type}}}","message":"x"}}""").RootElement,
+    };
 
     [Fact]
     public void IsTransient_UnexpectedExceptions_AreTerminal()
