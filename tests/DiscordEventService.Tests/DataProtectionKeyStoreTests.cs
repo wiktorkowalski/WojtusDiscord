@@ -1,7 +1,5 @@
 using DiscordEventService.Data;
-using DiscordEventService.Infrastructure.Auth;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -32,9 +30,7 @@ public sealed class DataProtectionKeyStoreTests(PostgresFixture fixture) : IClas
         services.AddDbContext<DiscordDbContext>(o => o.UseNpgsql(fixture.ConnectionString).UseSnakeCaseNamingConvention());
         // The fixed name stands in for the content root path, which is the same in every container
         // but not in two test providers.
-        services.AddDataProtection().SetApplicationName("test");
-        services.AddOptions<KeyManagementOptions>()
-            .Configure<IServiceScopeFactory>((options, scopes) => options.XmlRepository = new DatabaseKeyRepository(scopes));
+        services.AddDataProtection().SetApplicationName("test").PersistKeysToDbContext<DiscordDbContext>();
         return services.BuildServiceProvider();
     }
 }

@@ -12,7 +12,7 @@ using DotNetEnv;
 using DSharpPlus;
 using Hangfire;
 using Hangfire.PostgreSql;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Serilog;
@@ -156,8 +156,7 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddDashboardAuth(builder.Configuration, builder.Environment);
 // The login cookie is signed with the Data Protection key ring. Its default folder lives in the
 // container, so every deploy would make new keys and log everybody out: keep the keys in the database.
-builder.Services.AddOptions<KeyManagementOptions>()
-    .Configure<IServiceScopeFactory>((options, scopes) => options.XmlRepository = new DatabaseKeyRepository(scopes));
+builder.Services.AddDataProtection().PersistKeysToDbContext<DiscordDbContext>();
 
 builder.Services.AddHttpClient();
 builder.Services.AddHealthCheckWebhookClient();

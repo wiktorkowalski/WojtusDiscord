@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using DiscordEventService.Data.Entities.Conversations;
 using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
@@ -7,10 +8,10 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace DiscordEventService.Data;
 
-public sealed class DiscordDbContext(DbContextOptions<DiscordDbContext> options) : DbContext(options)
+public sealed class DiscordDbContext(DbContextOptions<DiscordDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     // Key ring that signs the dashboard login cookie (#339). In the database, so a new container keeps the logins.
-    public DbSet<DataProtectionKeyEntity> DataProtectionKeys => Set<DataProtectionKeyEntity>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public DbSet<GuildEntity> Guilds => Set<GuildEntity>();
     public DbSet<ChannelEntity> Channels => Set<ChannelEntity>();
