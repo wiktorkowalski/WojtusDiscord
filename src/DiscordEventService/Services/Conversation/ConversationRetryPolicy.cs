@@ -14,7 +14,8 @@ internal static class ConversationRetryPolicy
     //   status of 408, 429 or ≥500 (529 is "overloaded"). The header wins both ways (#487);
     // - an `error` event in the middle of the stream (AnthropicSseException) of a type that can
     //   pass on its own: overloaded, api, rate limit or timeout. Any other type, or one this SDK
-    //   version does not know (null, e.g. request_too_large), fails the same way again (#457);
+    //   version does not know (Value() is then no member, e.g. request_too_large), fails the
+    //   same way again (#457);
     // - a transport fault: the SDK wraps a pre-response one in AnthropicIOException; a fault
     //   while the body streams surfaces raw as HttpRequestException or IOException;
     // - any cancellation: the SDK attempt timeout (ClientOptions.Timeout, response headers
@@ -26,7 +27,7 @@ internal static class ConversationRetryPolicy
     public static bool IsTransient(Exception failure, bool? shouldRetry = null) => failure switch
     {
         AnthropicApiException api => shouldRetry ?? IsTransientStatus((int)api.StatusCode),
-        AnthropicSseException sse => sse.ErrorType
+        AnthropicSseException sse => sse.Type?.Value()
             is ErrorType.OverloadedError or ErrorType.ApiError or ErrorType.RateLimitError or ErrorType.TimeoutError,
         AnthropicIOException => true,
         HttpRequestException or IOException => true,

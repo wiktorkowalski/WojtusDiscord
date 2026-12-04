@@ -141,8 +141,8 @@ internal static class ConversationRegistration
 
     // The base URL is fixed: without it the SDK takes ANTHROPIC_BASE_URL from the process
     // environment, and one stray line in the server .env would send every request, key
-    // included, to another host. AuthToken null for the same reason: unset, the SDK reads
-    // ANTHROPIC_AUTH_TOKEN and sends it as a second credential (#457). MaxRetries 0: the §2
+    // included, to another host. AuthToken null for the same reason: unset, the SDK could read
+    // ANTHROPIC_AUTH_TOKEN and send it in place of the key (#457). MaxRetries 0: the §2
     // per-round policy (#268) is the single owner of retries — it ledgers every attempt and honours Retry-After; the SDK's own
     // silent retries would stack under it and under-count the ledger. The SDK keeps its own
     // HttpClient in production; tests pass a scripted one. A handler binds to one client, so

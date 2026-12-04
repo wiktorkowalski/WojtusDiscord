@@ -8,7 +8,7 @@
 # never be emulated. Only the runtime stage resolves to the target platform.
 
 # Stage 1: Build the React/Vite dashboard (output is static files, arch-independent)
-FROM --platform=$BUILDPLATFORM node:20-alpine AS frontend-build
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
 WORKDIR /app/frontend
 COPY src/Dashboard/package*.json ./
 RUN npm ci
@@ -19,7 +19,7 @@ COPY src/Dashboard/ ./
 RUN npm run build -- --outDir=dist
 
 # Stage 2: Build the .NET backend (runs natively, cross-compiles for TARGETARCH)
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 # #193: the workflow passes the commit sha so /health can report what is deployed;
 # an empty value leaves SourceRevisionId unset and the endpoint says "unknown".
 ARG GIT_SHA
@@ -38,7 +38,7 @@ RUN dotnet publish -a $TARGETARCH --no-restore -c Release -o /app/publish /p:Pub
 
 # Stage 3: Runtime. No --platform: resolves to the *target* platform. The apt-get
 # below is the only step that runs under emulation for a non-native target.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 # Install curl for healthcheck

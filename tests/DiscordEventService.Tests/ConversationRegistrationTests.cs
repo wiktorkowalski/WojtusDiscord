@@ -69,16 +69,16 @@ public sealed class ConversationRegistrationTests
         return provider.GetRequiredService<IOptions<AnthropicOptions>>().Value.ApiKey;
     }
 
-    // #457: a Claude Code machine often has ANTHROPIC_AUTH_TOKEN set. The SDK would send it as a
-    // second credential (Authorization: Bearer) next to the API key on every request.
+    // #457: a Claude Code machine often has ANTHROPIC_AUTH_TOKEN set. The SDK must not send it
+    // in place of the API key. Since SDK 13 the API key itself goes as Authorization: Bearer.
     [Fact]
     public async Task ApiClient_IgnoresAuthTokenFromEnvironment()
     {
         var handler = await SendOneRequestWith("ANTHROPIC_AUTH_TOKEN", "stray-token");
 
         var request = Assert.Single(handler.Sent);
-        Assert.Null(request.Headers.Authorization);
-        Assert.Equal(["test-key"], request.Headers.GetValues("X-Api-Key"));
+        Assert.Equal("Bearer test-key", request.Headers.Authorization?.ToString());
+        Assert.False(request.Headers.Contains("X-Api-Key"));
     }
 
     // One stray line in the server .env must not send every request, key included, to another host.
