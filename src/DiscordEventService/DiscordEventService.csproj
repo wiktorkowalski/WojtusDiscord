@@ -20,8 +20,8 @@
   <ItemGroup>
     <PackageReference Include="AspNet.Security.OAuth.Discord" Version="11.0.0" />
     <PackageReference Include="DotNetEnv" Version="3.2.0" />
-    <PackageReference Include="DSharpPlus" Version="5.0.0-nightly-02613" />
-    <PackageReference Include="DSharpPlus.Commands" Version="5.0.0-nightly-02613" />
+    <PackageReference Include="DSharpPlus" Version="5.0.0-nightly-02624" />
+    <PackageReference Include="DSharpPlus.Commands" Version="5.0.0-nightly-02624" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageReference Include="EFCore.NamingConventions" Version="11.0.0" />
