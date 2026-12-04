@@ -1,6 +1,8 @@
+using System.Collections;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using DiscordEventService.Services;
+using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
 using DSharpPlus.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,13 +16,13 @@ namespace DiscordEventService.Tests;
 // up by reflection, so it is covered without editing this file.
 public sealed class HandledEventSerializationTests
 {
+    // Only handlers that take EventPipeline reach raw_event_logs; the others (component clicks) don't.
     private static readonly Type[] EventTypes = typeof(RawEventLogService).Assembly.GetTypes()
+        .Where(t => t.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(EventPipeline))))
         .SelectMany(t => t.GetInterfaces())
         .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEventHandler<>))
         .Select(i => i.GetGenericArguments()[0])
         .Distinct()
-        // Its handlers answer button clicks outside EventPipeline, so it never reaches raw_event_logs.
-        .Where(t => t != typeof(DSharpPlus.EventArgs.ComponentInteractionCreatedEventArgs))
         .OrderBy(t => t.Name)
         .ToArray();
 
@@ -29,10 +31,8 @@ public sealed class HandledEventSerializationTests
     [Fact]
     public void HandledEventTypes_FindsTheSubscribedEvents()
     {
-        var names = EventTypes.Select(t => t.Name).ToList();
-
-        Assert.True(names.Count >= 50, $"only {names.Count} handled event types found");
-        Assert.Contains(nameof(DSharpPlus.EventArgs.MessageUpdatedEventArgs), names);
+        Assert.True(EventTypes.Length >= 50, $"only {EventTypes.Length} handled event types found");
+        Assert.Contains(typeof(DSharpPlus.EventArgs.MessageUpdatedEventArgs), EventTypes);
     }
 
     [Theory]
@@ -102,15 +102,15 @@ public sealed class HandledEventSerializationTests
             return "sample";
         if (IsDiscordEntity(type))
             return Hydrate(type);
-        if (type.IsGenericType && type.GetGenericArguments() is [var item] && IsDiscordEntity(item))
+        if (type.GetGenericArguments() is [var item] && IsDiscordEntity(item))
         {
-            var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(item))!;
+            var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(item))!;
             list.Add(Hydrate(item));
             return type.IsAssignableFrom(list.GetType()) ? list : null;
         }
-        if (type.IsGenericType && type.GetGenericArguments() is [var key, var value] && key == typeof(ulong) && IsDiscordEntity(value))
+        if (type.GetGenericArguments() is [var key, var value] && key == typeof(ulong) && IsDiscordEntity(value))
         {
-            var map = (System.Collections.IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(key, value))!;
+            var map = (IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(key, value))!;
             map.Add(1UL, Hydrate(value));
             return type.IsAssignableFrom(map.GetType()) ? map : null;
         }
@@ -123,7 +123,7 @@ public sealed class HandledEventSerializationTests
     private static object Hydrate(Type type)
     {
         var json = Fixtures.GetValueOrDefault(type, """{"id":"1"}""");
-        return JsonConvert.DeserializeObject(json, type) ?? RuntimeHelpers.GetUninitializedObject(type);
+        return JsonConvert.DeserializeObject(json, type)!;
     }
 
     // dbContext/logger are unused by SerializeEvent, so no DB needed here.
