@@ -64,7 +64,11 @@ internal sealed class DiscordHostedService(
         logger.LogInformation("Disconnecting from Discord...");
         try
         {
-            await client.DisconnectAsync();
+            // Dispose, not DisconnectAsync: DSharpPlus Dispose disconnects again, and a second disconnect
+            // throws GatewayConnectionException out of host dispose (Fatal on every stop since nightly-02624).
+            // Dispose marks itself disposed first, so the container's later Dispose is a no-op.
+            // Back to DisconnectAsync once DiscordClient.Dispose skips the disconnect when not connected.
+            client.Dispose();
             logger.LogInformation("Disconnected from Discord successfully");
         }
         catch (Exception ex)
