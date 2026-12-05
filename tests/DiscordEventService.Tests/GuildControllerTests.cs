@@ -64,6 +64,22 @@ public sealed class GuildControllerTests(PostgresFixture fixture) : IClassFixtur
         Assert.DoesNotContain(result.Online, o => o.UserDiscordId == BotUser);
     }
 
+    // The result above is the same when EF picks the latest row with ROW_NUMBER() over all of
+    // presence_events, as it does once the subquery has more than one column. Only the SQL shows it.
+    [Fact]
+    public async Task Get_ReadsLatestPresenceWithOneIndexProbePerUser()
+    {
+        var efLog = new RecordingLogger();
+        await using var db = NewContext(efLog);
+
+        await new GuildController(db).Get(default);
+
+        var presenceQuery = Assert.Single(
+            efLog.Entries, e => e.Message.Contains("Executed DbCommand") && e.Message.Contains("presence_events")).Message;
+        Assert.Contains("LIMIT 1", presenceQuery);
+        Assert.DoesNotContain("ROW_NUMBER", presenceQuery);
+    }
+
     private async Task SeedAsync()
     {
         var guild = new GuildEntity { DiscordId = GuildSf, Name = "Guild", IconHash = "icon123" };
@@ -126,12 +142,13 @@ public sealed class GuildControllerTests(PostgresFixture fixture) : IClassFixtur
             EventTimestampUtc = at,
         };
 
-    private DiscordDbContext NewContext()
+    private DiscordDbContext NewContext(RecordingLogger? efLog = null)
     {
-        var options = new DbContextOptionsBuilder<DiscordDbContext>()
+        var builder = new DbContextOptionsBuilder<DiscordDbContext>()
             .UseNpgsql(fixture.ConnectionString)
-            .UseSnakeCaseNamingConvention()
-            .Options;
-        return new DiscordDbContext(options);
+            .UseSnakeCaseNamingConvention();
+        if (efLog is not null)
+            builder.UseLoggerFactory(efLog.AsLoggerFactory());
+        return new DiscordDbContext(builder.Options);
     }
 }
