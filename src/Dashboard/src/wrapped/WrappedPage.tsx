@@ -49,9 +49,11 @@ function Problem({ title, text, action }: { title: string; text: string; action:
   )
 }
 
-// The hidden Wrapped page: a full-screen story outside the dashboard shell. The route is
-// mounted for admins only (App.tsx) and every /api/wrapped call is behind the Admin policy.
-// URL: /wrapped/:period?view=me|server&member=<discord id>&s=<slide index>.
+// The Wrapped page: a full-screen story outside the dashboard shell. The route is mounted only
+// for somebody who may open Wrapped (App.tsx) and every /api/wrapped call is behind the Wrapped
+// policy; whose personal story the viewer may open travels with the index (access).
+// URL: /wrapped/:period?view=me|server&member=<discord id>&s=<slide index>. "member" is the
+// admin's preview: anybody else gets their own story, whatever the link says.
 export default function WrappedPage() {
   const { period: periodParam } = useParams()
   const [params] = useSearchParams()
@@ -76,17 +78,22 @@ export default function WrappedPage() {
     [server.data],
   )
 
+  const access = index.data?.access ?? null
+  const seesEveryone = access?.seesEveryone === true
+  const myId = me?.id ?? null
   // Default: your own story when you are in the directory, the server's otherwise.
-  const ownId = me?.id != null && directory.some((entry) => entry.member.id === me.id) ? me.id : null
-  const memberParam = params.get('member')
-  const memberId = memberParam ?? ownId
+  const ownId = myId !== null && directory.some((entry) => entry.member.id === myId) ? myId : null
+  const memberParam = seesEveryone ? params.get('member') : null
   const viewParam = params.get('view')
+  // Asked for by name ("Ja" in a year the viewer sat out), a story may turn out to be a blank page.
+  const memberId = memberParam ?? ownId ?? (viewParam === 'me' ? myId : null)
   const view: StoryView = viewParam === 'server' || memberId === null ? 'server' : 'me'
 
   const personal = useQuery({
     queryKey: ['wrapped', 'personal', period, memberId],
     queryFn: () => wrappedApi.personal(period ?? '', memberId ?? ''),
-    enabled: period !== null && view === 'me' && memberId !== null,
+    // Not before the index says whose story this viewer may open.
+    enabled: period !== null && view === 'me' && memberId !== null && !index.isPending,
     staleTime: FIVE_MINUTES,
     refetchOnWindowFocus: false,
     retry: false,
@@ -134,7 +141,7 @@ export default function WrappedPage() {
         />,
       )
     }
-    if (period === null || server.isPending) return single('loading', <Loading />)
+    if (period === null || index.isPending || server.isPending) return single('loading', <Loading />)
     if (server.isError) {
       return isNotFound(server.error)
         ? single(
@@ -157,6 +164,8 @@ export default function WrappedPage() {
 
     if (view === 'server') return { slides: buildServerDeck(server.data), state: 'ready' }
 
+    const own = memberId !== null && memberId === myId
+
     if (personal.isPending) return single('loading', <Loading />)
     if (personal.isError) {
       return isNotFound(personal.error)
@@ -164,7 +173,7 @@ export default function WrappedPage() {
             'blank',
             <Problem
               title="Tu mam pustą kartkę."
-              text="Nie dlatego, że nic się nie działo. Po prostu o tej osobie nie mam w tym okresie żadnych notatek."
+              text={`Nie dlatego, że nic się nie działo. Po prostu ${own ? 'o tobie' : 'o tej osobie'} nie mam w tym okresie żadnych notatek.`}
               action={{ label: 'Wrapped serwera', run: () => go({ view: 'server' }) }}
             />,
           )
@@ -177,9 +186,15 @@ export default function WrappedPage() {
             />,
           )
     }
-    return { slides: buildPersonalDeck(personal.data), state: 'ready' }
+    // Who else can open this story is said on its cover, and only to its owner.
+    const privacy = !own || access === null || !access.openToMembers ? null : access.ownerOnly ? 'owner' : 'admins'
+    return { slides: buildPersonalDeck(personal.data, privacy), state: 'ready' }
   }, [
     index.isError,
+    index.isPending,
+    access,
+    memberId,
+    myId,
     period,
     server.isPending,
     server.isError,
@@ -204,14 +219,16 @@ export default function WrappedPage() {
   const who = view === 'me' ? (personal.data?.member.name ?? directory.find((entry) => entry.member.id === memberId)?.member.name ?? '') : (server.data?.guild.name ?? '')
   const label = server.data ? `${who} · ${periodName(server.data.period)}` : 'Wojtuś Wrapped'
   const years = index.data ? [...index.data.years].sort((a, b) => b.year - a.year) : []
-  const viewingSelf = memberId !== null && memberId === ownId
+  const viewingSelf = memberId !== null && memberId === myId
+  // Who else sees this page, said plainly: nobody but an admin before the premiere.
+  const brandNote = access === null ? null : !access.openToMembers ? 'podgląd · widzi tylko admin' : seesEveryone ? 'admin · widzisz wszystkich' : null
 
   return (
     <div className="wr-root">
       <div className="wr-controls">
         <div className="wr-brand">
           Wojtuś Wrapped
-          <small>podgląd · widzi tylko admin</small>
+          {brandNote !== null && <small>{brandNote}</small>}
         </div>
         <select className="wr-select is-period" aria-label="Okres" value={period ?? ''} onChange={(event) => go({ period: event.target.value })}>
           {period !== null && !years.some((y) => String(y.year) === period) && period !== 'all' && <option value={period}>{period}</option>}
@@ -224,29 +241,31 @@ export default function WrappedPage() {
           <option value="all">Całość</option>
         </select>
         <div className="wr-seg" role="group" aria-label="Który Wrapped">
-          <button aria-pressed={view === 'me'} disabled={memberId === null} onClick={() => go({ view: 'me' })}>
+          <button aria-pressed={view === 'me'} disabled={memberId === null && myId === null} onClick={() => go({ view: 'me' })}>
             {viewingSelf || memberId === null ? 'Ja' : 'Osoba'}
           </button>
           <button aria-pressed={view === 'server'} onClick={() => go({ view: 'server' })}>
             Serwer
           </button>
         </div>
-        <select
-          className="wr-select is-member"
-          aria-label="Czyj Wrapped"
-          value={memberId ?? ''}
-          onChange={(event) => go({ view: 'me', member: event.target.value })}
-        >
-          <option value="" disabled>
-            kto?
-          </option>
-          {memberId !== null && !directory.some((entry) => entry.member.id === memberId) && <option value={memberId}>{memberId}</option>}
-          {directory.map((entry) => (
-            <option key={entry.member.id} value={entry.member.id}>
-              {entry.member.name}
+        {seesEveryone && (
+          <select
+            className="wr-select is-member"
+            aria-label="Czyj Wrapped"
+            value={memberId ?? ''}
+            onChange={(event) => go({ view: 'me', member: event.target.value })}
+          >
+            <option value="" disabled>
+              kto?
             </option>
-          ))}
-        </select>
+            {memberId !== null && !directory.some((entry) => entry.member.id === memberId) && <option value={memberId}>{memberId}</option>}
+            {directory.map((entry) => (
+              <option key={entry.member.id} value={entry.member.id}>
+                {entry.member.name}
+              </option>
+            ))}
+          </select>
+        )}
         <Link className="wr-iconbtn" to="/" aria-label="Zamknij Wrapped">
           ×
         </Link>
@@ -258,7 +277,7 @@ export default function WrappedPage() {
         initialIndex={state === 'ready' ? initialIndex : 0}
         autoPlay={autoPlay}
         onClose={close}
-        switchView={state === 'ready' && (view === 'me' || memberId !== null) ? switchView : null}
+        switchView={state === 'ready' && (view === 'me' || memberId !== null || myId !== null) ? switchView : null}
       />
     </div>
   )

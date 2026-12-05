@@ -26,7 +26,14 @@ public sealed record WrappedIndexDto(
     WrappedGuildDto Guild,
     IReadOnlyList<WrappedYearDto> Years,
     string DefaultPeriod,
-    DateTime GeneratedAtUtc);
+    DateTime GeneratedAtUtc,
+    WrappedAccessDto Access);
+
+// What the viewer of this request gets. OpenToMembers: the premiere is behind us, every member of
+// the guild can open Wrapped (false = a preview for admins). SeesEveryone: the viewer may open
+// anybody's personal story, not only their own. OwnerOnly: nobody but its owner can open a
+// personal story, so a slide may promise that.
+public sealed record WrappedAccessDto(bool OpenToMembers, bool SeesEveryone, bool OwnerOnly);
 
 // Id null = a Unicode emoji, and Name is the character itself.
 public sealed record WrappedEmoteDto(string Name, ulong? Id, bool IsAnimated);

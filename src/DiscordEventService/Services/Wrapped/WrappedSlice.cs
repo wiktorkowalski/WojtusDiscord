@@ -82,6 +82,16 @@ internal sealed partial class WrappedSlice
 
     public int MessageCount(ulong userId) => ByAuthor.TryGetValue(userId, out var list) ? list.Count : 0;
 
+    // Whether the period holds anything this member did: a message, a reaction, time on voice
+    // (the AFK channel too) or a game or a song the bot saw. Without it there is no story of
+    // the period to tell, whatever the rest of the history holds.
+    public bool HasAnythingOf(ulong userId) =>
+        ByAuthor.ContainsKey(userId)
+        || ReactionsByReactor.Contains(userId)
+        || Voice.Any(v => v.UserId == userId)
+        || AfkVoice.Any(v => v.UserId == userId)
+        || Activities.Any(a => a.UserId == userId);
+
     public WrappedGuildDto Guild => new(Data.GuildId, Data.GuildName, Data.GuildIconHash);
 
     public WrappedPeriodDto PeriodDto => new(

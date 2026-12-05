@@ -34,11 +34,21 @@ export interface WrappedYear {
   isComplete: boolean
 }
 
+// What the viewer of this very answer may open. openToMembers: the premiere is behind us.
+// seesEveryone: the viewer may open anybody's personal story (an admin's preview).
+// ownerOnly: nobody but its owner can open a personal story, so a slide may promise that.
+export interface WrappedAccess {
+  openToMembers: boolean
+  seesEveryone: boolean
+  ownerOnly: boolean
+}
+
 export interface WrappedIndex {
   guild: WrappedGuild
   years: WrappedYear[]
   defaultPeriod: string
   generatedAtUtc: string
+  access: WrappedAccess
 }
 
 // id null = a Unicode emoji, and name is the character itself.

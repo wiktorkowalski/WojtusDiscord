@@ -4,7 +4,7 @@ import { NavLink } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { C } from '../theme'
 import { guildApi } from '../api/guildApi'
-import { authApi } from '../api/authApi'
+import { authApi, FEATURE_WRAPPED, hasFeature } from '../api/authApi'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
@@ -43,7 +43,7 @@ const NAV: NavSpec[] = [
   { to: '/raw', name: 'Raw events', icon: 'raw' },
 ]
 
-// Wojtuś Wrapped is hidden for now: only an admin gets the link (and the route, see App.tsx).
+// Wojtuś Wrapped: the link (and the route, see App.tsx) is only for somebody who may open it.
 const WRAPPED: NavSpec = { to: '/wrapped', name: 'Wrapped', icon: 'crown' }
 
 function navLinkStyle(isActive: boolean): CSSProperties {
@@ -75,7 +75,7 @@ export function TopBar() {
   const { data: guild } = useQuery({ queryKey: ['guild'], queryFn: guildApi.get })
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: authApi.me, staleTime: 60_000 })
 
-  const nav = me?.isAdmin ? [...NAV, WRAPPED] : NAV
+  const nav = hasFeature(me, FEATURE_WRAPPED) ? [...NAV, WRAPPED] : NAV
   const online = guild?.online ?? []
   const onlineShown = online.slice(0, 6)
 

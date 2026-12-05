@@ -422,6 +422,35 @@ public sealed class WrappedCalculatorTests
         Assert.Equal(shown, story.Personal(Ala)!.Memes!.Top!.Content == caption);
     }
 
+    // A personal story is the story of a period: a year the member sat out, or was not here
+    // yet, has none, whatever the rest of the history holds. A game alone is enough of a year.
+    [Fact]
+    public void Story_APeriodWithNothingOfTheMember_HasNoPersonalStory()
+    {
+        var data = People(new WrappedTestData());
+        data.Messages(Ala, General, WrappedTestData.Local(2024, 3, 1), 30, TimeSpan.FromHours(5), i => $"ala pisze {i}");
+        data.Messages(Bob, General, WrappedTestData.Local(2025, 3, 1), 30, TimeSpan.FromHours(5), i => $"bob pisze {i}");
+        data.Activity(Cyd, "Factorio", WrappedTestData.Local(2025, 4, 1, 20), 3);
+        var built = data.Build();
+        var errors = new ErrorLog();
+
+        var lastYear = new WrappedStory(built, WrappedTestData.Year(2025), errors);
+        Assert.Null(lastYear.Personal(Ala));
+        Assert.NotNull(lastYear.Personal(Bob));
+        Assert.NotNull(lastYear.Personal(Cyd));
+        JsonSerializer.Serialize(lastYear.Personal(Cyd));
+
+        var before = new WrappedStory(built, WrappedTestData.Year(2024), errors);
+        Assert.NotNull(before.Personal(Ala));
+        Assert.Null(before.Personal(Bob));
+        Assert.Null(before.Personal(Cyd));
+
+        var chronicle = new WrappedStory(built, WrappedTestData.AllTime, errors);
+        Assert.All(new[] { Ala, Bob, Cyd }, id => Assert.NotNull(chronicle.Personal(id)));
+        Assert.Null(chronicle.Personal(Dan));
+        Assert.Empty(errors.Entries);
+    }
+
     [Fact]
     public void Story_NoMessagesAtAll_StillBuildsAndSerializes()
     {

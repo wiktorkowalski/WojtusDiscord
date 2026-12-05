@@ -4,6 +4,7 @@ using DiscordEventService.Controllers;
 using DiscordEventService.Data;
 using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
+using DiscordEventService.Dtos;
 using DiscordEventService.Infrastructure.Auth;
 using DiscordEventService.Services.Wrapped;
 using Microsoft.AspNetCore.Authorization;
@@ -31,6 +32,9 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
 
     // A few days back, so that every message is in the past whenever the test runs.
     private static readonly DateTime Start = DateTime.UtcNow.Date.AddDays(-3).AddHours(12);
+
+    // What the controller hands to the index: here an admin with the preview on.
+    private static readonly WrappedAccessDto AdminAccess = new(OpenToMembers: false, SeesEveryone: true, OwnerOnly: false);
 
     private DiscordDbContext _db = null!;
     private Guid _guild;
@@ -131,7 +135,7 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
 
         using var provider = Services();
         using var service = new WrappedService(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<WrappedService>.Instance);
-        Assert.Null(await service.GetIndexAsync(CancellationToken.None));
+        Assert.Null(await service.GetIndexAsync(AdminAccess, CancellationToken.None));
         Assert.Null(await service.GetServerAsync("all", CancellationToken.None));
     }
 
@@ -141,9 +145,10 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         using var provider = Services();
         using var service = new WrappedService(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<WrappedService>.Instance);
 
-        var index = await service.GetIndexAsync(CancellationToken.None);
+        var index = await service.GetIndexAsync(AdminAccess, CancellationToken.None);
         Assert.NotNull(index);
         Assert.Equal("Testowo", index.Guild.Name);
+        Assert.Same(AdminAccess, index.Access);
         Assert.Equal(5, index.Years.Sum(y => y.Messages));
         Assert.Contains(index.Years, y => y.Year.ToString(System.Globalization.CultureInfo.InvariantCulture) == index.DefaultPeriod);
 
@@ -159,14 +164,14 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         Assert.Null(await service.GetServerAsync("drop table", CancellationToken.None));
     }
 
-    // While Wrapped is being built nobody but an admin may read it: a personal story holds one
-    // member's habits and quotes. The policy itself is tested in DashboardAuthTests.
+    // Every action sits behind the Wrapped policy and none loosens it: a personal story holds one
+    // member's habits and quotes. Who the policy lets in is tested in WrappedAccessTests.
     [Fact]
-    public void Controller_IsForAdminsOnly()
+    public void Controller_IsBehindTheWrappedPolicy_AndNoActionLoosensIt()
     {
         var authorize = typeof(WrappedController).GetCustomAttribute<AuthorizeAttribute>();
 
-        Assert.Equal(DashboardAuth.AdminPolicy, authorize?.Policy);
+        Assert.Equal(DashboardAuth.WrappedPolicy, authorize?.Policy);
         Assert.DoesNotContain(
             typeof(WrappedController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             m => m.GetCustomAttribute<AllowAnonymousAttribute>() is not null || m.GetCustomAttribute<AuthorizeAttribute>() is not null);
