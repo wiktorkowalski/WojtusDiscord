@@ -44,7 +44,7 @@ import type { SlideSpec } from './story'
 import type { WrappedAward, WrappedPersonValue, WrappedRarity, WrappedServer } from './types'
 
 const GALA_PAGE = 6
-const RARITY_ORDER: Record<WrappedRarity, number> = { rare: 0, epic: 1, legendary: 2 }
+const RARITY_ORDER: Record<WrappedRarity, number> = { common: -1, rare: 0, epic: 1, legendary: 2 }
 
 function cover(d: WrappedServer): SlideSpec {
   const all = d.period.year === null

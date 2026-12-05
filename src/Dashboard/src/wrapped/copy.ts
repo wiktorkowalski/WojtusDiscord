@@ -160,4 +160,5 @@ export const RARITY: Record<WrappedRarity, string> = {
   legendary: 'legendarna',
   epic: 'epicka',
   rare: 'rzadka',
+  common: 'bilet',
 }

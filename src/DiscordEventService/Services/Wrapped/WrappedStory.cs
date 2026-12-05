@@ -37,7 +37,7 @@ internal sealed class WrappedStory
     public WrappedServerDto Server => _server.Value;
 
     // Null = nobody the story could be about: not a member the bot knows, a bot, a deleted
-    // account, or somebody who never wrote, reacted or sat on voice here.
+    // account, or somebody the period holds nothing of (a year they sat out, or were not here yet).
     public WrappedPersonalDto? Personal(ulong userId) =>
         _personal.GetOrAdd(userId, id => new Lazy<WrappedPersonalDto?>(() => BuildPersonal(id))).Value;
 
@@ -85,8 +85,7 @@ internal sealed class WrappedStory
     private WrappedPersonalDto? BuildPersonal(ulong userId)
     {
         var data = _slice.Data;
-        if (!data.IsPresentable(userId)
-            || (data.AllOf(userId).Count == 0 && !data.Voice.Any(v => v.UserId == userId) && !data.Reactions.Any(r => r.ReactorId == userId)))
+        if (!data.IsPresentable(userId) || !_slice.HasAnythingOf(userId))
             return null;
 
         return new WrappedPersonalDto(
@@ -121,7 +120,7 @@ internal sealed class WrappedStory
                 ?? new WrappedQuirksDto(0, 0, 0, null, 0, 0, 0, [], 0, 0, null, 0, null, 0, 0, 0, null, 0),
             Section("milestones", () => _messages.Milestones(userId)),
             List("records", () => _messages.PersonalRecords(userId)),
-            Section("award", () => _awards.Of(userId)));
+            Section("award", () => _awards.Of(userId) ?? _awards.Ticket(userId)));
     }
 
     // One slide's numbers must not cost the whole story: a section that throws is logged and

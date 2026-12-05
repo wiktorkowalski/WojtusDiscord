@@ -169,6 +169,33 @@ public sealed class WrappedCalculatorTests
     [InlineData("słyszy", "słyszeć")]
     [InlineData("ostatnio", null)]
     [InlineData("normalnie", null)]
+    [InlineData("zmienia", "zmieniam")]
+    [InlineData("wygra", "wygrasz")]
+    [InlineData("wygrała", "wygram")]
+    [InlineData("liczy", "liczył")]
+    [InlineData("wierzy", "wierzyła")]
+    [InlineData("zmieniają", "zmieniasz")]
+    [InlineData("robią", "robisz")]
+    [InlineData("liczą", "liczysz")]
+    [InlineData("myślą", "myślisz")]
+    [InlineData("rozumiem", "rozumiesz")]
+    [InlineData("znac", "znać")]
+    [InlineData("pracuje", "pracować")]
+    [InlineData("czekaj", "czeka")]
+    [InlineData("leci", null)]
+    [InlineData("dali", null)]
+    [InlineData("gram", null)]
+    [InlineData("poszło", null)]
+    [InlineData("podobnie", null)]
+    [InlineData("zamiast", null)]
+    [InlineData("takiego", null)]
+    [InlineData("jusz", null)]
+    [InlineData("prawda", null)]
+    [InlineData("poprzednia", null)]
+    [InlineData("niedzieli", null)]
+    [InlineData("weekend", null)]
+    [InlineData("grudnia", null)]
+    [InlineData("residentsleeper", null)]
     public void ServerWords_AVerbFormOrAFillerWord_IsNotTheWordOfTheYear(string howPeopleTalk, string? otherForm)
     {
         var (data, authors, last, now) = TwoYearsOfFiller();
@@ -205,6 +232,21 @@ public sealed class WrappedCalculatorTests
     [InlineData("znajomy", "znajo")]
     [InlineData("palmy", "pal")]
     [InlineData("najemnicy", null)]
+    [InlineData("kawa", "kawał")]
+    [InlineData("meta", "metal")]
+    [InlineData("praca", "pracować")]
+    [InlineData("sery", "serial")]
+    [InlineData("światło", "świat")]
+    [InlineData("pamięć", null)]
+    [InlineData("jakość", null)]
+    [InlineData("nocą", "noc")]
+    [InlineData("meczem", "mecze")]
+    [InlineData("zwyczaj", null)]
+    [InlineData("gra", "grasz")]
+    [InlineData("anime", null)]
+    [InlineData("kubek", null)]
+    [InlineData("ark", null)]
+    [InlineData("dark", null)]
     public void ServerWords_ANounThatOnlyEndsLikeAVerb_CanBeTheWordOfTheYear(string noun, string? otherForm)
     {
         var (data, authors, last, now) = TwoYearsOfFiller();
@@ -219,6 +261,267 @@ public sealed class WrappedCalculatorTests
 
         Assert.Equal(noun, words?.WordOfYear);
         Assert.Equal(["rollback"], words?.WordOfYearRunnersUp);
+    }
+
+    // Whose it is or who it was with is no topic either: "u Tomka", "z Bartkiem", "dla Oli". Nor
+    // is an emote typed out by its name, or a command to a bot.
+    [Theory]
+    [InlineData("kuby")]
+    [InlineData("wiktorowi")]
+    [InlineData("tomka")]
+    [InlineData("bartkiem")]
+    [InlineData("maćka")]
+    [InlineData("pawła")]
+    [InlineData("magdzie")]
+    [InlineData("mati")]
+    [InlineData("wery")]
+    [InlineData("szymka")]
+    [InlineData("oli")]
+    [InlineData("ali")]
+    [InlineData(":joy:")]
+    [InlineData("gd:stats")]
+    public void ServerWords_ANameAnEmoteOrACommand_IsNotTheWordOfTheYear(string typed)
+    {
+        var (data, authors, _, now) = TwoYearsOfFiller();
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), $"{typed} to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal("rollback", words?.WordOfYear);
+        Assert.Empty(words?.WordOfYearRunnersUp ?? []);
+    }
+
+    // The year was about "minecraft", whatever case people put it in: the slide names the word by
+    // the form a dictionary lists, when the server's history knows that form (listed, so many
+    // times last year; "w pracy" is said far more than "praca", so a few are enough). A guess that
+    // is not made unless it is safe: "pracy" has no "prac" next to it, "życie" is no case of "żyć"
+    // or of "żyto", "świecie" none of "święta", "granie" none of "grana", "prace" may be many of
+    // them, and a word in "-a" may be the listed form itself: "nuta" next to a few "nut".
+    [Theory]
+    [InlineData("minecrafta", "minecraft", 20, "minecraft")]
+    [InlineData("valheima", "valheim", 20, "valheim")]
+    [InlineData("serwerze", "serwer", 20, "serwer")]
+    [InlineData("discordzie", "discord", 20, "discord")]
+    [InlineData("czacie", "czat", 20, "czat")]
+    [InlineData("siatkówce", "siatkówka", 20, "siatkówka")]
+    [InlineData("drodze", "droga", 20, "droga")]
+    [InlineData("kotem", "kot", 20, "kot")]
+    [InlineData("filmie", "film", 20, "film")]
+    [InlineData("memów", "mem", 20, "mem")]
+    [InlineData("grę", "gra", 20, "gra")]
+    [InlineData("pracę", "praca", 20, "praca")]
+    [InlineData("prace", "praca", 20, "prace")]
+    [InlineData("pracy", "pracować", 20, "pracy")]
+    [InlineData("życie", "żyć", 20, "życie")]
+    [InlineData("minecrafta", "minecraft", 5, "minecrafta")]
+    [InlineData("nuta", "nut", 5, "nuta")]
+    [InlineData("pracy", "praca", 3, "praca")]
+    [InlineData("domu", "dom", 3, "dom")]
+    [InlineData("domu", "dom", 1, "domu")]
+    [InlineData("trasie", "trasa", 20, "trasa")]
+    [InlineData("akcji", "akcja", 20, "akcja")]
+    [InlineData("ziemi", "ziemia", 3, "ziemia")]
+    [InlineData("gry", "gra", 20, "gra")]
+    [InlineData("grach", "gra", 20, "gra")]
+    [InlineData("życie", "żyto", 20, "życie")]
+    [InlineData("świecie", "święta", 20, "świecie")]
+    [InlineData("granie", "grana", 20, "granie")]
+    public void ServerWords_TheWordOfTheYear_IsNamedByItsDictionaryForm_WhenTheHistoryKnowsIt(
+        string typed, string listed, int listedTimes, string shown)
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        for (var i = 0; i < listedTimes; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), $"{listed} to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), $"{typed} to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal(shown, words?.WordOfYear);
+        Assert.Equal(["rollback"], words?.WordOfYearRunnersUp);
+    }
+
+    // "mody" may be many of a "mod" or a case of "moda". The server's history decides, and
+    // "moda" has to be well ahead: next to a "mod" said half as often it is "tego moda", a case
+    // itself, and "modów" speaks for "mod" too, since fashion has no such form.
+    [Theory]
+    [InlineData(10, 15, 0, "mod")]
+    [InlineData(3, 20, 0, "moda")]
+    [InlineData(0, 20, 0, "moda")]
+    [InlineData(0, 20, 30, "moda")]
+    [InlineData(10, 0, 0, "mod")]
+    [InlineData(3, 17, 11, "mod")]
+    public void ServerWords_AWordWithTwoDictionaryForms_TakesTheOneTheServerMeans(int bare, int withA, int plural, string shown)
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        for (var i = 0; i < plural; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(6), "modów to");
+        for (var i = 0; i < bare; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), "mod to");
+        for (var i = 0; i < withA; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(8), "moda to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), "mody to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal(shown, words?.WordOfYear);
+    }
+
+    [Fact]
+    public void ServerWords_TheWordOfTheYear_CountsItsDictionaryFormWithIt()
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        for (var i = 0; i < 20; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), "minecraft to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), "minecrafta to");
+        for (var i = 0; i < 3; i++)
+            data.Message(Ewa, General, now.AddDays(i).AddMinutes(5), "minecraft to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal("minecraft", words?.WordOfYear);
+        Assert.Equal(15, words?.WordOfYearMessages);
+        Assert.Equal(5, words?.WordOfYearAuthors);
+        Assert.Equal(["rollback"], words?.WordOfYearRunnersUp);
+    }
+
+    // "minecrafta" is new this year, "minecraft" was said as much every year: one case of an old
+    // topic is not what the year was about.
+    [Fact]
+    public void ServerWords_ACaseOfAWordSaidEveryYear_IsNotTheWordOfTheYear()
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        for (var i = 0; i < 150; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), "minecraft to");
+        for (var i = 0; i < 20; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(5), "minecraft to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), "minecrafta to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal("rollback", words?.WordOfYear);
+        Assert.Empty(words?.WordOfYearRunnersUp ?? []);
+    }
+
+    // A month's word is what several people talked about that month. Not a word for when
+    // ("niedzieli"), not one person's word that somebody else repeated once ("kalafior", 8 of 9),
+    // and it is named like the word of the year: "na serwerze" is about the "serwer".
+    [Fact]
+    public void ServerWords_TheWordOfAMonth_IsATopicPeopleShared_NamedByItsDictionaryForm()
+    {
+        var data = People(new WrappedTestData());
+        ulong[] authors = [Ala, Bob, Cyd, Dan];
+        var last = WrappedTestData.Local(2025, 2, 1);
+        var now = WrappedTestData.Local(2026, 2, 1);
+        for (var i = 0; i < 1000; i++)
+        {
+            // Four a day: this year's run from February into October.
+            data.Message(authors[i % 4], General, last.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+            data.Message(authors[i % 4], General, now.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+        }
+
+        for (var i = 0; i < 20; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), "serwer to");
+
+        var february = WrappedTestData.Local(2026, 2, 3);
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, february.AddDays(i).AddMinutes(1), "w niedzieli to");
+        for (var i = 0; i < 8; i++)
+            data.Message(Ala, General, february.AddDays(i).AddMinutes(2), "kalafior to");
+        data.Message(Bob, General, february.AddMinutes(3), "kalafior to");
+        for (var i = 0; i < 6; i++)
+            data.Message(authors[i % 3], General, february.AddDays(i).AddMinutes(4), "valheim to");
+
+        var march = WrappedTestData.Local(2026, 3, 3);
+        for (var i = 0; i < 6; i++)
+            data.Message(authors[i % 2], General, march.AddDays(i).AddMinutes(1), "na serwerze to");
+
+        var months = data.For(WrappedTestData.Year(2026)).Text.ServerWords()?.MonthWords;
+
+        Assert.NotNull(months);
+        Assert.Equal(12, months.Count);
+        Assert.Equal("valheim", months[1]);
+        Assert.Equal("serwer", months[2]);
+        Assert.All(months.Where((_, month) => month is not (1 or 2)), Assert.Null);
+    }
+
+    // Somebody's own words are what they say and others do not: a thing ("kalafior"), not how they
+    // talk ("zmienia" next to "zmieniam", "dali"), whose it was ("mati", "tomka"), an emote typed
+    // out by its name or a command.
+    [Fact]
+    public void Words_SomebodysOwnWords_AreThings_NotVerbsNamesEmotesOrCommands()
+    {
+        var data = People(new WrappedTestData());
+        ulong[] authors = [Ala, Bob, Cyd, Dan];
+        var start = WrappedTestData.Local(2026, 2, 1);
+        for (var i = 0; i < 1000; i++)
+            data.Message(authors[i % 4], General, start.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+        data.Message(Bob, General, start.AddMinutes(9), "zmieniam to");
+
+        string[] typed = ["kalafior", "zmienia", "dali", "mati", "tomka", ":joy:", "joy", "okey", "przepraszam"];
+        for (var i = 0; i < typed.Length; i++)
+        {
+            for (var day = 0; day < 6; day++)
+                data.Message(Ala, General, start.AddDays(day).AddMinutes(10 + i), $"{typed[i]} to");
+        }
+
+        for (var day = 0; day < 6; day++)
+            data.Message(Ala, General, start.AddDays(day).AddMinutes(20), "gd:stats");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.Words(Ala);
+
+        Assert.NotNull(words);
+        Assert.Equal(["kalafior"], words.Signature.Select(w => w.Word));
+    }
+
+    // Somebody's own word is named like the word of the year: "grę" is "gra", and it is listed once.
+    [Fact]
+    public void Words_SomebodysOwnWord_IsNamedByItsDictionaryForm()
+    {
+        var data = People(new WrappedTestData());
+        ulong[] authors = [Ala, Bob, Cyd, Dan];
+        var start = WrappedTestData.Local(2026, 2, 1);
+        for (var i = 0; i < 1000; i++)
+            data.Message(authors[i % 4], General, start.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+        for (var day = 0; day < 8; day++)
+            data.Message(Ala, General, start.AddDays(day).AddMinutes(10), "w grę to");
+        for (var day = 0; day < 6; day++)
+            data.Message(Ala, General, start.AddDays(day).AddMinutes(11), "ta gra to");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.Words(Ala);
+
+        Assert.Equal(["gra"], words?.Signature.Select(w => w.Word));
+    }
+
+    // A quote keeps its custom emotes: the text names them the way people read them and the slide
+    // gets what it needs to draw each one, once.
+    [Fact]
+    public void Quote_CustomEmotes_AreNamedInTheText_AndListedForTheSlide()
+    {
+        var data = People(new WrappedTestData());
+        var message = data.Message(Ala, General, WrappedTestData.Local(2026, 4, 1), "<:pepe:123> no siema <a:kekw:456> i znowu <:pepe:123>");
+        var plain = data.Message(Ala, General, WrappedTestData.Local(2026, 4, 2), "bez emotek, za to :joy: tekstem");
+
+        var slice = data.For(WrappedTestData.Year(2026)).Slice;
+
+        var quote = slice.Quote(message);
+        Assert.Equal(":pepe: no siema :kekw: i znowu :pepe:", quote?.Content);
+        Assert.Equal([new WrappedEmoteDto("pepe", 123, false), new WrappedEmoteDto("kekw", 456, true)], quote?.Emotes);
+        Assert.Empty(slice.Quote(plain)?.Emotes ?? [new WrappedEmoteDto("none", null, false)]);
     }
 
     // An award about an emote names it the way people call it and the slide draws it next to the
@@ -420,6 +723,68 @@ public sealed class WrappedCalculatorTests
         Assert.Equal(shown, story.Server.Hit!.Content == caption);
         Assert.Equal(shown, story.Personal(Ala)!.Hit!.Content == caption);
         Assert.Equal(shown, story.Personal(Ala)!.Memes!.Top!.Content == caption);
+    }
+
+    // A personal story is the story of a period: a year the member sat out, or was not here
+    // yet, has none, whatever the rest of the history holds. A game alone is enough of a year.
+    [Fact]
+    public void Story_APeriodWithNothingOfTheMember_HasNoPersonalStory()
+    {
+        var data = People(new WrappedTestData());
+        data.Messages(Ala, General, WrappedTestData.Local(2024, 3, 1), 30, TimeSpan.FromHours(5), i => $"ala pisze {i}");
+        data.Messages(Bob, General, WrappedTestData.Local(2025, 3, 1), 30, TimeSpan.FromHours(5), i => $"bob pisze {i}");
+        data.Activity(Cyd, "Factorio", WrappedTestData.Local(2025, 4, 1, 20), 3);
+        var built = data.Build();
+        var errors = new ErrorLog();
+
+        var lastYear = new WrappedStory(built, WrappedTestData.Year(2025), errors);
+        Assert.Null(lastYear.Personal(Ala));
+        Assert.NotNull(lastYear.Personal(Bob));
+        Assert.NotNull(lastYear.Personal(Cyd));
+        JsonSerializer.Serialize(lastYear.Personal(Cyd));
+
+        var before = new WrappedStory(built, WrappedTestData.Year(2024), errors);
+        Assert.NotNull(before.Personal(Ala));
+        Assert.Null(before.Personal(Bob));
+        Assert.Null(before.Personal(Cyd));
+
+        var chronicle = new WrappedStory(built, WrappedTestData.AllTime, errors);
+        Assert.All(new[] { Ala, Bob, Cyd }, id => Assert.NotNull(chronicle.Personal(id)));
+        Assert.Null(chronicle.Personal(Dan));
+        Assert.Empty(errors.Entries);
+    }
+
+    // Every personal story ends with a card. Who was around too little for a title gets a seat in
+    // the audience, the same one every time, and it is no award: the gala and the list of members
+    // know nothing about it.
+    [Fact]
+    public void Story_AMemberWithoutATitle_GetsATicket_ThatIsNoAward()
+    {
+        var data = People(new WrappedTestData());
+        data.Messages(Ala, General, WrappedTestData.Local(2026, 3, 1), 40, TimeSpan.FromHours(5), i => $"ala pisze {i}");
+        data.Messages(Bob, General, WrappedTestData.Local(2026, 3, 2), 3, TimeSpan.FromHours(5), i => $"bob pisze {i}");
+        data.Channel(VoiceRoom, "glosowy", ChannelType.Voice)
+            .Voice(Cyd, VoiceRoom, WrappedTestData.Local(2026, 3, 3, 20), WrappedTestData.Local(2026, 3, 3, 22));
+        data.Activity(Dan, "Factorio", WrappedTestData.Local(2026, 4, 1, 20), 3);
+        var built = data.Build();
+        var errors = new ErrorLog();
+        var story = new WrappedStory(built, WrappedTestData.Year(2026), errors);
+
+        Assert.NotEqual("bilet", story.Personal(Ala)?.Award?.Key);
+        Assert.NotEqual("common", story.Personal(Ala)?.Award?.Rarity);
+
+        var ticket = story.Personal(Bob)?.Award;
+        Assert.Equal(("bilet", "Bilet na Widownię", "common", Bob), (ticket?.Key, ticket?.Title, ticket?.Rarity, ticket?.Member.Id));
+        Assert.Matches(@"^Rząd ([1-9]|1[0-2]), miejsce ([1-9]|1\d|2[0-4])\. 3\u00a0wiadomości, reszta to patrzenie\.$", ticket?.Reason);
+        Assert.Equal(ticket, new WrappedStory(built, WrappedTestData.Year(2026), errors).Personal(Bob)?.Award);
+
+        Assert.EndsWith("na głosowym i ani słowa na piśmie.", story.Personal(Cyd)?.Award?.Reason);
+        Assert.EndsWith("Bez słowa, ale obecność odnotowana.", story.Personal(Dan)?.Award?.Reason);
+
+        var server = story.Server;
+        Assert.DoesNotContain(server.Awards, a => a.Key == "bilet");
+        Assert.All(server.Members.Where(m => m.Member.Id != Ala), m => Assert.Null(m.AwardTitle));
+        Assert.Empty(errors.Entries);
     }
 
     [Fact]

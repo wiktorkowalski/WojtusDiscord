@@ -41,6 +41,9 @@ public sealed class WrappedTextTests
     [InlineData("pause")]
     [InlineData("resume")]
     [InlineData("shuffle ")]
+    [InlineData("gd:stats")]
+    [InlineData("gd:editwebhook cos tam")]
+    [InlineData("b:help")]
     public void IsCommand_PrefixBeforeALetterOrAMusicBotWord_IsACommand(string content)
     {
         Assert.True(WrappedText.IsCommand(content));
@@ -57,6 +60,11 @@ public sealed class WrappedTextTests
     [InlineData("playing games all day")]
     [InlineData("skip to my lou")]
     [InlineData("zwykłe zdanie")]
+    [InlineData("ok:D")]
+    [InlineData("PS: jutro")]
+    [InlineData("a: tak")]
+    [InlineData("10:30 będę")]
+    [InlineData("xd:joy:")]
     public void IsCommand_OrdinaryText_IsNotACommand(string content)
     {
         Assert.False(WrappedText.IsCommand(content));
@@ -100,6 +108,27 @@ public sealed class WrappedTextTests
         // A custom emote with a laugh in its name is a laugh by emoji.
         Assert.Equal(LaughFamily.Emoji, text.Laugh);
         Assert.Null(text.Xd);
+    }
+
+    // ":joy:" left as text (an emote of another server, a client that did not turn it into the
+    // emoji): its name is nobody's word. Families as in the laugh theory below: 1 xD, 16 emoji.
+    [Theory]
+    [InlineData(":joy: no nie", "no nie", 16)]
+    [InlineData("no nie :joy::joy:", "no nie", 16)]
+    [InlineData("dobre :kekw:", "dobre", 16)]
+    [InlineData("xd:joy:", "xd", 1 | 16)]
+    [InlineData(":thinking: hmm", "hmm", 0)]
+    [InlineData("i co :1st_place_medal:", "i co", 0)]
+    [InlineData("start 10:30:45", "start 10 30 45", 0)]
+    [InlineData("wynik 3:2 potem 4:2", "wynik 3 2 potem 4 2", 0)]
+    [InlineData("uwaga: to nie: emotka", "uwaga to nie emotka", 0)]
+    public void Analyze_AnEmoteTypedOutByName_IsNoWord_AndALaughWhenItsNameIsOne(string content, string words, int families)
+    {
+        var text = WrappedText.Analyze(content);
+
+        Assert.Equal(words.Split(' '), text.Tokens);
+        Assert.Equal((LaughFamily)families, text.Laugh);
+        Assert.Equal(0, text.CustomEmotes);
     }
 
     [Fact]
@@ -253,6 +282,12 @@ public sealed class WrappedTextTests
         Assert.True(WrappedText.IsStopWord("sie"));
         Assert.True(WrappedText.IsStopWord("the"));
         Assert.False(WrappedText.IsStopWord("factorio"));
+
+        // The ones glued or misspelled the usual way are the same function words.
+        Assert.True(WrappedText.IsStopWord("zamiast"));
+        Assert.True(WrappedText.IsStopWord("takiego"));
+        Assert.True(WrappedText.IsStopWord("jusz"));
+        Assert.True(WrappedText.IsStopWord("wogole"));
 
         Assert.True(WrappedText.IsWord("kot"));
         Assert.False(WrappedText.IsWord("ok"));

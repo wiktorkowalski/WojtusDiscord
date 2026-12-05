@@ -100,13 +100,14 @@ internal sealed record WrappedUser(
     // What the server shows next to a message.
     public string DisplayName => Nickname ?? GlobalName ?? Username;
 
-    // Discord renames a deleted account to "deleted_user_<hex>" (older ones: "Deleted User"). What
-    // it wrote still counts; a title for it, or a place among somebody's people, would be for nobody.
+    // Discord renames a deleted account to "deleted_user_<hex>" (older ones: "Deleted User", with
+    // or without a hex tail). What it wrote still counts; a title for it, or a place among
+    // somebody's people, would be for nobody.
     public bool IsDeleted => IsDeletedName(Username) || IsDeletedName(GlobalName);
 
     private static bool IsDeletedName(string? name) =>
         name is not null
-        && (name.StartsWith("deleted_user_", StringComparison.OrdinalIgnoreCase) || name.Equals("Deleted User", StringComparison.OrdinalIgnoreCase));
+        && (name.StartsWith("deleted_user_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Deleted User", StringComparison.OrdinalIgnoreCase));
 }
 
 // HomeId = the channel a message counts for: the parent of a thread, the channel itself otherwise.

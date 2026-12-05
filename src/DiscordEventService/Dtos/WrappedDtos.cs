@@ -26,7 +26,14 @@ public sealed record WrappedIndexDto(
     WrappedGuildDto Guild,
     IReadOnlyList<WrappedYearDto> Years,
     string DefaultPeriod,
-    DateTime GeneratedAtUtc);
+    DateTime GeneratedAtUtc,
+    WrappedAccessDto Access);
+
+// What the viewer of this request gets. OpenToMembers: the premiere is behind us, every member of
+// the guild can open Wrapped (false = a preview for admins). SeesEveryone: the viewer may open
+// anybody's personal story, not only their own. OwnerOnly: nobody but its owner can open a
+// personal story, so a slide may promise that.
+public sealed record WrappedAccessDto(bool OpenToMembers, bool SeesEveryone, bool OwnerOnly);
 
 // Id null = a Unicode emoji, and Name is the character itself.
 public sealed record WrappedEmoteDto(string Name, ulong? Id, bool IsAnimated);
@@ -39,6 +46,7 @@ public sealed record WrappedPersonValueDto(WrappedMemberDto Member, double Value
 
 // A message a slide may show. Content has mentions and custom emotes rendered as text.
 // MemeAttachmentId: set when the message carries an indexed meme image (the thumbnail endpoint serves it).
+// Emotes: the custom emotes the content names as ":name:", so a slide can draw them.
 public sealed record WrappedQuoteDto(
     ulong MessageId,
     ulong ChannelId,
@@ -49,7 +57,8 @@ public sealed record WrappedQuoteDto(
     bool HasAttachments,
     ulong? MemeAttachmentId,
     int Reactors,
-    IReadOnlyList<WrappedEmoteCountDto> Reactions);
+    IReadOnlyList<WrappedEmoteCountDto> Reactions,
+    IReadOnlyList<WrappedEmoteDto> Emotes);
 
 public sealed record WrappedDirectoryEntryDto(WrappedMemberDto Member, int Messages, double VoiceHours, string? AwardTitle);
 

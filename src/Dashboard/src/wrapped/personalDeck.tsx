@@ -43,7 +43,11 @@ import type { WrappedPersonal } from './types'
 
 type MaybeFact = Fact | null | false | undefined
 
-function cover(d: WrappedPersonal): SlideSpec {
+// Who else can open the story its owner is looking at: nobody, or the admins of the server too.
+// Null = not the owner's own view, or Wrapped is still a preview: the cover says nothing.
+export type StoryPrivacy = 'owner' | 'admins' | null
+
+function cover(d: WrappedPersonal, privacy: StoryPrivacy): SlideSpec {
   const all = d.period.year === null
   const since = utcYear(d.tenure.firstMessageUtc ?? d.tenure.joinedAtUtc)
   const stamp = asOf(d.period)
@@ -66,6 +70,7 @@ function cover(d: WrappedPersonal): SlideSpec {
       <div className="wr-chips">
         {since !== null && <Chip>z nami od {since}</Chip>}
         {stamp !== null && <Chip>{stamp}</Chip>}
+        {privacy !== null && <Chip>{privacy === 'owner' ? 'widzisz to tylko ty' : 'widzisz to ty i admin'}</Chip>}
       </div>
       <div className="wr-grow" />
       <Typing text="stuknij, żeby iść dalej · przytrzymaj, żeby zatrzymać" />
@@ -1248,6 +1253,7 @@ function quirks(d: WrappedPersonal): SlideSpec | null {
 function card(d: WrappedPersonal): SlideSpec | null {
   const award = d.award
   if (award === null) return null
+  const ticket = award.rarity === 'common'
   const stats: CardStat[] = []
   if (d.volume !== null) stats.push({ value: nf(d.volume.messages), label: plural(d.volume.messages, N.message) })
   if (d.voice !== null && d.voice.hours >= 1) stats.push({ value: hours(d.voice.hours), label: 'na głosowym' })
@@ -1267,8 +1273,10 @@ function card(d: WrappedPersonal): SlideSpec | null {
     'gold',
     0,
     <>
-      <Kicker>Twój tytuł · {periodName(d.period)}</Kicker>
-      <h2 className="wr-h is-sm">Ale jedno robisz tu najlepiej.</h2>
+      <Kicker>
+        {ticket ? 'Twój bilet' : 'Twój tytuł'} · {periodName(d.period)}
+      </Kicker>
+      <h2 className="wr-h is-sm">{ticket ? 'Widownia to też część spektaklu.' : 'Ale jedno robisz tu najlepiej.'}</h2>
       <AwardCard
         award={award}
         edition={d.period.year === null ? 'kronika' : `edycja ${d.period.year}`}
@@ -1383,12 +1391,12 @@ function cap(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-export function buildPersonalDeck(d: WrappedPersonal): SlideSpec[] {
+export function buildPersonalDeck(d: WrappedPersonal, privacy: StoryPrivacy = null): SlideSpec[] {
   // A quiet year (or the chronicle) opens with nostalgia; a busy year keeps it for the finale.
   const quiet = d.period.year === null || d.volume === null || d.volume.messages < 150
   const voiceSlide = voice(d)
   return compact([
-    cover(d),
+    cover(d, privacy),
     quiet && tenure(d, 'intro'),
     volume(d),
     history(d),

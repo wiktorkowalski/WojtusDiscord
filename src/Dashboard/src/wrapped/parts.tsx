@@ -193,6 +193,17 @@ export function NewBadge() {
   return <span className="wr-new">nowy rekord</span>
 }
 
+// The text of a message with its custom emotes drawn where their ":name:" stands. One that is
+// gone from Discord falls back to the name, as everywhere.
+function withEmotes(text: string, emotes: WrappedEmote[]): ReactNode {
+  if (emotes.length === 0) return text
+  const byName = new Map(emotes.map((emote) => [`:${emote.name}:`, emote]))
+  return text.split(/(:\w+:)/).map((part, index) => {
+    const emote = byName.get(part)
+    return emote ? <Emote key={index} emote={emote} size="1.3em" /> : part
+  })
+}
+
 export interface QuoteCardProps {
   quote: WrappedQuote
   guildId: string
@@ -225,7 +236,7 @@ export function QuoteCard({ quote, guildId, variant, withYear = false, channels 
   )
   const words =
     text !== '' ? (
-      <blockquote className="wr-quote-text">{text}</blockquote>
+      <blockquote className="wr-quote-text">{withEmotes(text, quote.emotes)}</blockquote>
     ) : hasImage ? null : (
       <div className="wr-quote-text">{quote.hasAttachments ? '📎 obrazek bez słów' : '…'}</div>
     )

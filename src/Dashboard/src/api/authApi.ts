@@ -5,6 +5,15 @@ export interface Me {
   avatarHash: string | null
   isMember: boolean
   isAdmin: boolean
+  // What this user may open beyond the dashboard itself. A feature they do not get is not
+  // named at all, so a hidden one stays out of sight.
+  features: string[]
+}
+
+export const FEATURE_WRAPPED = 'wrapped'
+
+export function hasFeature(me: Me | null | undefined, feature: string): boolean {
+  return me?.features?.includes(feature) ?? false
 }
 
 // Fired by fetchApi on 401/403 so the AuthGate re-reads /auth/me.

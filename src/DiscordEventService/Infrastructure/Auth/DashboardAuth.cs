@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace DiscordEventService.Infrastructure.Auth;
@@ -17,11 +18,16 @@ namespace DiscordEventService.Infrastructure.Auth;
 // Login gate of the dashboard, /api and /hangfire (#328 is the spec, #339 the issue).
 // Member = in Auth:GuildId (dashboard + read API, the fallback policy). Admin = id in
 // Auth:AdminUserIds, or the ops Bearer key (ops endpoints). HangfireAdmin = Admin by cookie only.
+// Wrapped = an Admin, and from Wrapped:PremiereUtc on a Member too (WrappedAccess decides).
 internal static class DashboardAuth
 {
     public const string MemberPolicy = "Member";
     public const string AdminPolicy = "Admin";
     public const string HangfireAdminPolicy = "HangfireAdmin";
+    public const string WrappedPolicy = "Wrapped";
+
+    // What /auth/me lists under "features" for a user who may open Wojtuś Wrapped.
+    internal const string WrappedFeature = "wrapped";
 
     private const string OpsKeyScheme = "OpsKey";
     private const string DisabledScheme = "Disabled";
@@ -43,6 +49,15 @@ internal static class DashboardAuth
         Validate(options, environment);
 
         services.AddSingleton<IGuildMembershipChecker, DiscordGuildMembershipChecker>();
+
+        // A malformed Wrapped:PremiereUtc stops the start, not the first request after the premiere.
+        services.AddOptions<WrappedOptions>()
+            .Bind(configuration.GetSection(WrappedOptions.SectionName))
+            .Validate(o => o.TryReadPremiere(out _), $"Wrapped:PremiereUtc must be {WrappedOptions.PremiereHint}.")
+            .ValidateOnStart();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IWrappedAccess, WrappedAccess>();
+        services.AddSingleton<IAuthorizationHandler, WrappedViewerHandler>();
 
         // Traefik terminates TLS: without the forwarded proto, redirect_uri would be http://.
         // Trusting any proxy is safe here: the container publishes no port, only the docker
@@ -85,7 +100,13 @@ internal static class DashboardAuth
             .AddPolicy(HangfireAdminPolicy, p => p
                 .AddAuthenticationSchemes(cookieSchemes)
                 .RequireAuthenticatedUser()
-                .RequireAssertion(ctx => IsAdmin(ctx.User, options)));
+                .RequireAssertion(ctx => IsAdmin(ctx.User, options)))
+            // The admin schemes, so the ops key keeps working on /api/wrapped as it did while the
+            // routes were Admin only.
+            .AddPolicy(WrappedPolicy, p => p
+                .AddAuthenticationSchemes(adminSchemes)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new WrappedViewerRequirement()));
     }
 
     // Startup guard (#328): Disabled must never reach prod; Discord needs its whole config.
@@ -191,11 +212,11 @@ internal static class DashboardAuth
         ctx.ShouldRenew = true;
     }
 
-    private static ulong? UserId(ClaimsPrincipal principal) =>
+    internal static ulong? UserId(ClaimsPrincipal principal) =>
         ulong.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), CultureInfo.InvariantCulture, out var id) ? id : null;
 
     // Evaluated per request from options, never baked into the cookie.
-    private static bool IsAdmin(ClaimsPrincipal user, AuthOptions options) =>
+    internal static bool IsAdmin(ClaimsPrincipal user, AuthOptions options) =>
         user.HasClaim(SuperuserClaim, "true") || UserId(user) is { } id && options.IsAdmin(id);
 
     public static void MapAuthEndpoints(this WebApplication app)
@@ -218,7 +239,7 @@ internal static class DashboardAuth
             return Results.NoContent();
         });
 
-        group.MapGet("/me", async (HttpContext ctx, IOptions<AuthOptions> options) =>
+        group.MapGet("/me", async (HttpContext ctx, IOptions<AuthOptions> options, IWrappedAccess wrapped) =>
         {
             var result = await ctx.AuthenticateAsync();
             if (!result.Succeeded)
@@ -231,7 +252,8 @@ internal static class DashboardAuth
                 user.FindFirstValue(ClaimTypes.Name),
                 user.FindFirstValue(DiscordAuthenticationConstants.Claims.AvatarHash),
                 isAdmin || user.HasClaim(MemberClaim, "true"),
-                isAdmin));
+                isAdmin,
+                wrapped.Viewer(user) is null ? [] : [WrappedFeature]));
         });
     }
 
@@ -240,10 +262,25 @@ internal static class DashboardAuth
         url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal) && !url.StartsWith("/\\", StringComparison.Ordinal)
         && !url.Any(char.IsControl);
 
-    internal sealed record AuthMeResponse(string? Id, string? Username, string? AvatarHash, bool IsMember, bool IsAdmin);
+    // Features: the parts of the dashboard that are not for everybody and that this user gets.
+    // A part the user does not get is not named at all, so a hidden one stays out of sight.
+    internal sealed record AuthMeResponse(
+        string? Id, string? Username, string? AvatarHash, bool IsMember, bool IsAdmin, IReadOnlyList<string> Features);
+
+    private sealed class WrappedViewerRequirement : IAuthorizationRequirement;
+
+    private sealed class WrappedViewerHandler(IWrappedAccess access) : AuthorizationHandler<WrappedViewerRequirement>
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, WrappedViewerRequirement requirement)
+        {
+            if (access.Viewer(context.User) is not null)
+                context.Succeed(requirement);
+            return Task.CompletedTask;
+        }
+    }
 
     // `Authorization: Bearer <Auth:OpsApiKey>`. Registered only in Discord mode, and only the
-    // Admin policy names it.
+    // Admin and the Wrapped policy name it.
     private sealed class OpsKeyAuthHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> schemeOptions,
         ILoggerFactory logger,

@@ -6,8 +6,8 @@ namespace DiscordEventService.Services.Wrapped;
 
 public interface IWrappedService
 {
-    // Null = the bot knows no guild yet.
-    Task<WrappedIndexDto?> GetIndexAsync(CancellationToken cancellationToken);
+    // Null = the bot knows no guild yet. The access is the viewer's own and travels with the index.
+    Task<WrappedIndexDto?> GetIndexAsync(WrappedAccessDto access, CancellationToken cancellationToken);
 
     // Null = not a period ("2026", "all") this guild has.
     Task<WrappedServerDto?> GetServerAsync(string period, CancellationToken cancellationToken);
@@ -27,7 +27,7 @@ internal sealed class WrappedService(IServiceScopeFactory scopes, ILogger<Wrappe
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Snapshot? _snapshot;
 
-    public async Task<WrappedIndexDto?> GetIndexAsync(CancellationToken cancellationToken)
+    public async Task<WrappedIndexDto?> GetIndexAsync(WrappedAccessDto access, CancellationToken cancellationToken)
     {
         if (await SnapshotAsync(cancellationToken) is not { } snapshot)
             return null;
@@ -50,7 +50,8 @@ internal sealed class WrappedService(IServiceScopeFactory scopes, ILogger<Wrappe
             new WrappedGuildDto(data.GuildId, data.GuildName, data.GuildIconHash),
             years,
             (byYear.ContainsKey(preferred) ? preferred : fallback).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            data.LoadedAtUtc);
+            data.LoadedAtUtc,
+            access);
     }
 
     public async Task<WrappedServerDto?> GetServerAsync(string period, CancellationToken cancellationToken) =>

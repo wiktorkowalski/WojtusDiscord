@@ -82,6 +82,16 @@ internal sealed partial class WrappedSlice
 
     public int MessageCount(ulong userId) => ByAuthor.TryGetValue(userId, out var list) ? list.Count : 0;
 
+    // Whether the period holds anything this member did: a message, a reaction, time on voice
+    // (the AFK channel too) or a game or a song the bot saw. Without it there is no story of
+    // the period to tell, whatever the rest of the history holds.
+    public bool HasAnythingOf(ulong userId) =>
+        ByAuthor.ContainsKey(userId)
+        || ReactionsByReactor.Contains(userId)
+        || Voice.Any(v => v.UserId == userId)
+        || AfkVoice.Any(v => v.UserId == userId)
+        || Activities.Any(a => a.UserId == userId);
+
     public WrappedGuildDto Guild => new(Data.GuildId, Data.GuildName, Data.GuildIconHash);
 
     public WrappedPeriodDto PeriodDto => new(
@@ -150,7 +160,11 @@ internal sealed partial class WrappedSlice
                 .Select(g => new WrappedEmoteCountDto(Emote(g.First().Emote), g.Count()))
                 .OrderByDescending(e => e.Count)
                 .ThenBy(e => e.Emote.Name, StringComparer.Ordinal)
-                .Take(6)]);
+                .Take(6)],
+            [.. CustomEmote().Matches(message.Content)
+                .Select(m => new WrappedEmoteDto(
+                    m.Groups[1].Value, ulong.Parse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture), m.Value.StartsWith("<a", StringComparison.Ordinal)))
+                .DistinctBy(e => e.Name)]);
     }
 
     // Reactions on any message, also one outside the period (a quote of an old first message).
@@ -244,7 +258,7 @@ internal sealed partial class WrappedSlice
     [GeneratedRegex(@"<@&\d+>")]
     private static partial Regex RoleMention();
 
-    [GeneratedRegex(@"<a?:(\w+):\d+>")]
+    [GeneratedRegex(@"<a?:(\w+):(\d{1,19})>")]
     private static partial Regex CustomEmote();
 
     [GeneratedRegex(@"<t:\d+(?::\w)?>")]
