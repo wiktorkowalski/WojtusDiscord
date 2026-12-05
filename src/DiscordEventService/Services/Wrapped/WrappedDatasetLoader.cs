@@ -74,6 +74,13 @@ internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions
                 messageAuthors[row.DiscordId] = known.Id;
         }
 
+        // In a thread the assistant opened it answers every message, pinged or not (ConversationFlow).
+        var botThreads = (await db.Conversations.AsNoTracking()
+                .Where(c => c.GuildDiscordId == guildId)
+                .Select(c => c.ChannelDiscordId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         bool IsBot(ulong id) => usersBySnowflake.TryGetValue(id, out var user) && user.IsBot;
         foreach (var row in messageRows)
         {
@@ -84,7 +91,9 @@ internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions
                 continue;
 
             var content = row.Content ?? string.Empty;
-            var toBot = (row.ReplyToDiscordId is { } repliedTo && messageAuthors.TryGetValue(repliedTo, out var repliedAuthor) && IsBot(repliedAuthor))
+            var toBot = botThreads.Contains(sourceChannel)
+                || WrappedText.IsCommand(content)
+                || (row.ReplyToDiscordId is { } repliedTo && messageAuthors.TryGetValue(repliedTo, out var repliedAuthor) && IsBot(repliedAuthor))
                 || UserMention().Matches(content).Any(m =>
                     ulong.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var mentioned) && IsBot(mentioned));
 

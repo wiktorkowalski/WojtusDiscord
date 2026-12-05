@@ -92,11 +92,11 @@ internal sealed class WrappedTextStats
         var corpus = _corpus.Value;
         IReadOnlyList<WrappedMessage> messages = _slice.Of(userId);
         var signature = Signature(userId, corpus, messages);
-        if (signature.Count < 3 && !_slice.Period.IsAllTime)
+        if (signature.Count == 0 && !_slice.Period.IsAllTime)
         {
-            // A quiet year says too little; the whole history still knows the person.
+            // A quiet year says nothing; the whole history still knows the person.
             var wider = Signature(userId, _data.Corpus, _data.AllOf(userId));
-            if (wider.Count > signature.Count)
+            if (wider.Count > 0)
                 (signature, scope, corpus, messages) = (wider, "all", _data.Corpus, _data.AllOf(userId));
         }
 
@@ -234,8 +234,9 @@ internal sealed class WrappedTextStats
             .OrderByDescending(g => g.Count())
             .ThenBy(g => g.Key, StringComparer.Ordinal)
             .First();
+        // One message in twenty: nobody opens much more than that with the same word.
         var share = WrappedSlice.Share(top.Count(), eligible.Count);
-        if (share < 0.08 || WrappedText.SwearRoot(top.Key) is not null || WrappedText.IsSlur(top.Key))
+        if (top.Count() < 8 || share < 0.05 || WrappedText.SwearRoot(top.Key) is not null || WrappedText.IsSlur(top.Key))
             return (null, 0);
 
         var spelling = top.GroupBy(m => m.Text.Tokens[0]).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
@@ -314,8 +315,9 @@ internal sealed class WrappedTextStats
                     strong++;
             }
 
+            // One word that is clearly theirs is enough; the rest of the message adds to the score.
             var score = sum / Math.Sqrt(text.Folded.Length);
-            if (strong >= 2 && score > bestScore)
+            if (strong >= 1 && score > bestScore)
                 (best, bestScore) = (message, score);
         }
 
@@ -691,7 +693,7 @@ internal sealed class WrappedTextStats
             return tally;
         }
 
-        foreach (var channel in _slice.Messages.GroupBy(m => m.SourceChannelId))
+        foreach (var channel in _slice.Chat.GroupBy(m => m.SourceChannelId))
         {
             ulong? author = null;
             var run = 0;
@@ -775,7 +777,7 @@ internal sealed class WrappedTextStats
         var greetings = _slice.Messages
             .Where(m => WrappedCorpus.Counts(m) && Greetings.ContainsKey(m.Text.Folded[0]))
             .GroupBy(m => Greetings[m.Text.Folded[0]])
-            .Where(g => g.Count() >= 3)
+            .Where(g => g.Count() >= 5)
             .OrderByDescending(g => g.Count())
             .ThenBy(g => g.Key, StringComparer.Ordinal)
             .Take(5)

@@ -11,6 +11,10 @@ internal sealed partial class WrappedActivityStats
     // Somebody counts as a player of a game from half an hour up.
     private const double MinGameSeconds = 1800;
 
+    // Presence says that Spotify plays, not what: the tracks are the time at three and a half
+    // minutes a song, a size to picture and nothing more exact.
+    private const double TrackSeconds = 210;
+
     // Launchers and overlays report themselves as games; nobody "plays" them.
     private static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -18,6 +22,15 @@ internal sealed partial class WrappedActivityStats
         "Wallpaper Engine", "Rockstar Games Launcher", "EA", "EA app", "Ubisoft Connect", "GOG Galaxy", "Riot Client",
         "Minecraft Launcher", "Xbox", "Custom Status", "Spotify", "Offline", "rythm.fm",
     };
+
+    // Minecraft under another name: its third-party clients, and a launcher profile somebody
+    // named themselves ("Ogulniega Minecraft"). The spin-offs are games of their own.
+    private static readonly HashSet<string> MinecraftClients = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Feather", "Feather Client", "Lunar Client", "Badlion Client", "LabyMod",
+    };
+
+    private static readonly string[] MinecraftSpinOffs = ["Dungeons", "Legends", "Story Mode", "Earth", "Education"];
 
     private readonly WrappedSlice _slice;
     private readonly Lazy<List<Play>> _plays;
@@ -30,7 +43,7 @@ internal sealed partial class WrappedActivityStats
     public WrappedActivityStats(WrappedSlice slice)
     {
         _slice = slice;
-        _plays = new(() => [.. slice.Activities.Where(IsGame).Select(a => new Play(Key(a.Name), a))]);
+        _plays = new(Plays);
         _names = new(Names);
         _tallies = new(Tallies);
         _players = new(() => _tallies.Value.Where(t => t.Value.Seconds >= MinGameSeconds).GroupBy(t => t.Key.Game).ToDictionary(g => g.Key, g => g.Count()));
@@ -47,10 +60,59 @@ internal sealed partial class WrappedActivityStats
         && !session.Name.Contains(" | ", StringComparison.Ordinal)
         && !Counter().IsMatch(session.Name);
 
-    // "ROBLOX" and "Roblox", "Rocket League" and "Rocket League with Medal" are one game.
-    private static string Clean(string name) => MedalSuffix().Replace(name, string.Empty).Trim();
+    // "Rocket League" and "Rocket League with Medal" are one game, and so is Minecraft in a client.
+    private static string Clean(string name)
+    {
+        var clean = MedalSuffix().Replace(name, string.Empty).Trim();
+        var minecraft = MinecraftClients.Contains(clean)
+            || (clean.Contains("minecraft", StringComparison.OrdinalIgnoreCase)
+                && !NotGames.Contains(clean)
+                && !MinecraftSpinOffs.Any(s => clean.Contains(s, StringComparison.OrdinalIgnoreCase)));
+        return minecraft ? "Minecraft" : clean;
+    }
 
-    private static string Key(string name) => Clean(name).ToLowerInvariant();
+    // The words of the title, lowercase: "ROBLOX" and "Roblox", "Skyrim - Special Edition" and
+    // "Skyrim Special Edition" are one game.
+    private static string Key(string name)
+    {
+        var clean = Clean(name).ToLowerInvariant();
+        var words = string.Join(' ', TitleWord().Matches(clean).Select(m => m.Value));
+        return words.Length == 0 ? clean : words;
+    }
+
+    private List<Play> Plays()
+    {
+        var plays = _slice.Activities.Where(IsGame).Select(a => (Key: Key(a.Name), Session: a)).ToList();
+        var alias = Aliases([.. plays.Select(p => p.Key).Distinct()]);
+        return [.. plays.Select(p => new Play(alias.GetValueOrDefault(p.Key, p.Key), p.Session))];
+    }
+
+    // A title that is the tail of a longer one is that game under a shorter name: "skyrim special
+    // edition" under "the elder scrolls v skyrim special edition". Two words at least, and only
+    // when the longer titles are one game themselves; "legends" alone could be anybody's.
+    internal static Dictionary<string, string> Aliases(IReadOnlyCollection<string> keys)
+    {
+        var words = keys.ToDictionary(k => k, k => k.Split(' '));
+        static bool EndsWith(string[] title, string[] tail) =>
+            title.Length > tail.Length && title.AsSpan(title.Length - tail.Length).SequenceEqual(tail);
+
+        Dictionary<string, string> alias = [];
+        foreach (var (key, own) in words)
+        {
+            if (own.Length < 2)
+                continue;
+
+            var longer = words.Where(w => EndsWith(w.Value, own)).Select(w => w.Key).ToList();
+            if (longer.Count == 0)
+                continue;
+
+            var longest = longer.OrderByDescending(l => words[l].Length).ThenBy(l => l, StringComparer.Ordinal).First();
+            if (longer.All(l => l == longest || EndsWith(words[longest], words[l])))
+                alias[key] = longest;
+        }
+
+        return alias;
+    }
 
     private IEnumerable<ActivitySession> Listening() => _slice.Activities.Where(a => a.Type == PresenceTimeline.Listening);
 
@@ -148,7 +210,7 @@ internal sealed partial class WrappedActivityStats
             WrappedSlice.Hours(active),
             games.Count,
             byPlayer.Count(p => p.Value >= 7200),
-            [.. games.Take(5).Select(g => GameDto(g.Game, g.Tally))],
+            [.. games.Take(5).Select(g => GameDto(g.Game, g.Tally, g.Fans))],
             squad is null ? null : new WrappedSquadDto(_names.Value[squad.Game], squad.AtUtc, [.. squad.Players.Select(_slice.Member)]),
             new WrappedPersonValueDto(_slice.Member(top.Key), WrappedSlice.Hours(top.Value)));
     }
@@ -171,12 +233,12 @@ internal sealed partial class WrappedActivityStats
             played.Count);
     }
 
-    private WrappedGameDto GameDto(string game, GameTally tally) => new(
+    private WrappedGameDto GameDto(string game, GameTally tally, int? players = null) => new(
         _names.Value[game],
         WrappedSlice.Hours(tally.Seconds),
         WrappedSlice.Hours(tally.ActiveSeconds),
         tally.Days.Count,
-        _players.Value.GetValueOrDefault(game));
+        players ?? _players.Value.GetValueOrDefault(game));
 
     // ---- Music and devices ----
 
@@ -186,17 +248,12 @@ internal sealed partial class WrappedActivityStats
             return null;
 
         var sessions = Listening().Where(a => a.UserId == userId).ToList();
-
-        // The marker changes with the track, so the updates are roughly the tracks: only when
-        // their pace looks like songs and not like a client reconnecting.
-        var updates = sessions.Sum(s => s.Updates);
-        var perTrack = updates == 0 ? 0 : seconds / updates;
         return new WrappedListeningDto(
             WrappedSlice.Hours(seconds),
             sessions.Select(s => DateOnly.FromDateTime(WrappedPeriod.ToLocal(s.StartUtc))).Distinct().Count(),
             sessions.Count,
             WrappedSlice.Hours(sessions.Max(s => s.Seconds)),
-            perTrack is >= 90 and <= 360 ? updates : null,
+            (int)Math.Round(seconds / TrackSeconds / 10) * 10,
             WrappedSlice.Rank(_listening.Value, userId),
             _listening.Value.Count);
     }
@@ -315,6 +372,9 @@ internal sealed partial class WrappedActivityStats
     // "Playing 3/10": a queue counter some bot or client puts in the name.
     [GeneratedRegex(@"\d+\s*/\s*\d+")]
     private static partial Regex Counter();
+
+    [GeneratedRegex(@"[\p{L}\p{Nd}]+")]
+    private static partial Regex TitleWord();
 
     private sealed record Play(string Game, ActivitySession Session);
 

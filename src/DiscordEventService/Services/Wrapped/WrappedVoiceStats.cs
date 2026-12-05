@@ -110,6 +110,7 @@ internal sealed class WrappedVoiceStats
 
         var channels = _slice.Voice.GroupBy(v => HomeOf(v.ChannelId))
             .Select(g => (g.Key, Seconds: g.Sum(v => v.Seconds)))
+            .Where(c => c.Seconds >= 1800)
             .OrderByDescending(c => c.Seconds).ThenBy(c => c.Key)
             .Take(5)
             .Select(c => new WrappedLabelCountDto(_slice.ChannelName(c.Key), WrappedSlice.Hours(c.Seconds)))

@@ -89,6 +89,9 @@ internal sealed class WrappedDataset
     public IReadOnlyList<WrappedMessage> AllOf(ulong userId) => MessagesByAuthor.GetValueOrDefault(userId) ?? [];
 
     public WrappedUser? Human(ulong id) => Users.TryGetValue(id, out var user) && !user.IsBot ? user : null;
+
+    // Somebody a list of people may name: a human whose account still exists.
+    public bool IsPresentable(ulong id) => Human(id) is { IsDeleted: false };
 }
 
 internal sealed record WrappedUser(
@@ -96,10 +99,22 @@ internal sealed record WrappedUser(
 {
     // What the server shows next to a message.
     public string DisplayName => Nickname ?? GlobalName ?? Username;
+
+    // Discord renames a deleted account to "deleted_user_<hex>" (older ones: "Deleted User"). What
+    // it wrote still counts; a title for it, or a place among somebody's people, would be for nobody.
+    public bool IsDeleted => IsDeletedName(Username) || IsDeletedName(GlobalName);
+
+    private static bool IsDeletedName(string? name) =>
+        name is not null
+        && (name.StartsWith("deleted_user_", StringComparison.OrdinalIgnoreCase) || name.Equals("Deleted User", StringComparison.OrdinalIgnoreCase));
 }
 
 // HomeId = the channel a message counts for: the parent of a thread, the channel itself otherwise.
-internal sealed record WrappedChannel(ulong Id, string Name, ChannelType Type, ulong HomeId, bool IsNsfw);
+internal sealed record WrappedChannel(ulong Id, string Name, ChannelType Type, ulong HomeId, bool IsNsfw)
+{
+    // A voice channel has a text chat of its own, and its messages are counted like any other's.
+    public bool IsVoice => Type is ChannelType.Voice or ChannelType.Stage;
+}
 
 internal sealed record WrappedGuildEmote(ulong Id, string Name, bool IsAnimated, bool IsDeleted)
 {
@@ -126,7 +141,8 @@ internal sealed class WrappedMessage
     public bool IsDeleted { get; init; }
     public bool IsEdited { get; init; }
 
-    // Said to a bot (a ping or a reply): it counts as a message, but not as the author's vocabulary.
+    // Said to a bot (a ping, a reply, a command, a message in the assistant's thread): it counts as
+    // a message, but not as the author's vocabulary and not as talking with anybody.
     public bool ToBot { get; init; }
 
     // Words, laughs and links of the content; empty for a deleted message, which is never read.
@@ -173,9 +189,8 @@ internal readonly record struct VoiceInterval(
 }
 
 // ActiveSeconds: the part with the desktop client not idle, i.e. somebody at the keyboard.
-// Updates: presence events inside the session; for the Spotify marker about one per track.
 internal sealed record ActivitySession(
-    ulong UserId, string Name, int Type, DateTime StartUtc, DateTime EndUtc, double Seconds, double ActiveSeconds, int Updates);
+    ulong UserId, string Name, int Type, DateTime StartUtc, DateTime EndUtc, double Seconds, double ActiveSeconds);
 
 // Seconds online per device in one local year, from presence.
 internal sealed record WrappedDeviceTime(ulong UserId, int Year, double DesktopSeconds, double MobileSeconds, double WebSeconds, double OnlineSeconds);

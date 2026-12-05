@@ -106,7 +106,6 @@ internal static class PresenceTimeline
             session.Seconds += seconds;
             if (atKeyboard)
                 session.ActiveSeconds += seconds;
-            session.Updates++;
         }
     }
 
@@ -129,7 +128,7 @@ internal static class PresenceTimeline
         foreach (var (key, session) in open.Where(o => before is null || o.Value.EndUtc < before).ToList())
         {
             sessions.Add(new ActivitySession(
-                userId, key.Name, key.Type, session.StartUtc, session.EndUtc, session.Seconds, session.ActiveSeconds, session.Updates));
+                userId, key.Name, key.Type, session.StartUtc, session.EndUtc, session.Seconds, session.ActiveSeconds));
             open.Remove(key);
         }
     }
@@ -169,6 +168,5 @@ internal static class PresenceTimeline
         public DateTime EndUtc { get; set; } = startUtc;
         public double Seconds { get; set; }
         public double ActiveSeconds { get; set; }
-        public int Updates { get; set; }
     }
 }

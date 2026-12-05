@@ -33,17 +33,21 @@ internal sealed class WrappedSocialStats
         _data = slice.Data;
         _voice = voice;
         _text = text;
-        _channels = new(() => [.. slice.Messages.GroupBy(m => m.SourceChannelId).Select(g => g.ToList())]);
+        _channels = new(() => [.. slice.Chat.GroupBy(m => m.SourceChannelId).Select(g => g.ToList())]);
         _conversations = new(BuildConversations);
         _rallies = new(BuildRallies);
         _responses = new(BuildResponses);
         _links = new(BuildLinks);
-        _people = new(() => [.. slice.ByAuthor.Keys, .. slice.Reactions.Select(r => r.ReactorId), .. voice.Ranked.Keys]);
+        _people = new(() => [.. slice.ByAuthor.Keys
+            .Concat(slice.Reactions.Select(r => r.ReactorId))
+            .Concat(voice.Ranked.Keys)
+            .Where(slice.Data.IsPresentable)]);
         _orbits = new(BuildOrbits);
         _facts = new(BuildFacts);
     }
 
-    // Everybody who wrote, reacted or sat on voice in the period.
+    // Everybody who wrote, reacted or sat on voice in the period and whose account still exists:
+    // the people an orbit, a duo or an award can name.
     public IReadOnlyCollection<ulong> Everyone => _people.Value;
 
     // ---- Conversations ----
@@ -114,7 +118,7 @@ internal sealed class WrappedSocialStats
     // Scored so that many people beat one person with many messages.
     public WrappedSessionDto? Session()
     {
-        var messages = _slice.Messages;
+        var messages = _slice.Chat;
         (int From, int To, double Score) best = default;
         var start = 0;
         for (var i = 1; i <= messages.Count; i++)
@@ -243,6 +247,12 @@ internal sealed class WrappedSocialStats
         {
             var reactions = _slice.ReactionsByMessage[message.Id];
             if (!reactions.Any() || !_slice.Quotable(message) || WrappedText.IsSensitive(message.Text.Folded))
+                continue;
+
+            // A ping of the whole server collects reactions for being a ping. And a slide has to
+            // have something to show: words, or an indexed image.
+            if (message.Content.Contains("@everyone", StringComparison.Ordinal) || message.Content.Contains("@here", StringComparison.Ordinal)
+                || (message.Text.Plain.Length == 0 && !_data.MemeByMessageId.ContainsKey(message.Id)))
                 continue;
 
             var score = (reactions.Where(r => !r.IsSelf).Select(r => r.ReactorId).Distinct().Count(), reactions.Count());

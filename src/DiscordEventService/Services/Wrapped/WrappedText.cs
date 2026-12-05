@@ -53,9 +53,13 @@ internal static partial class WrappedText
 
     public static bool IsLaughEmoteName(string name) => LaughEmoteName().IsMatch(name);
 
+    // A command to some bot ("!play", "-skip", "m!rank", a bare "skip"): typed at a machine, not
+    // said to people.
+    public static bool IsCommand(string content) => Command().IsMatch(content) || BareCommand().IsMatch(content);
+
     public static MessageText Analyze(string content)
     {
-        if (string.IsNullOrWhiteSpace(content) || Command().IsMatch(content))
+        if (string.IsNullOrWhiteSpace(content) || IsCommand(content))
             return MessageText.Empty;
 
         var text = CodeBlock().Replace(content, " ");
@@ -284,9 +288,14 @@ internal static partial class WrappedText
     [GeneratedRegex(@"<(?:@[!&]?|#)\d+>|<t:\d+(?::\w)?>|@everyone|@here")]
     private static partial Regex Mention();
 
-    // A prefix command to some bot ("!play", ".help"), not something said to people.
-    [GeneratedRegex(@"^\s*[!.$]\p{L}")]
+    // The prefixes bots listen to, right before a letter: "!play", ".help", "-skip", ";;queue",
+    // "m!rank". Not "*" (it starts a correction of a typo), and not ";" or "=" alone (";D", "=P").
+    [GeneratedRegex(@"^\s*(?:[!.$\-/?+]|;;|[a-z]{1,2}!)\p{L}")]
     private static partial Regex Command();
+
+    // What music bots take without a prefix: "play <something>", or one of their words alone.
+    [GeneratedRegex(@"^\s*(?:play(?:top|skip|next)?\s+\S.*|play|skip|queue|pause|resume|shuffle)\s*$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex BareCommand();
 
     [GeneratedRegex(@"[\p{L}\p{Nd}]+(?:['’-][\p{L}]+)*")]
     private static partial Regex Word();

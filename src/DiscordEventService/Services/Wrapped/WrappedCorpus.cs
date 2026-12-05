@@ -65,11 +65,13 @@ internal sealed partial class WrappedCorpus
     // How much more the word belongs to the first group than to the second, as a z-score: the
     // log-odds ratio with an informative Dirichlet prior (Monroe, Colaresi and Quinn, "Fightin'
     // Words"). The prior is the word's rate in the whole history, worth 500 word slots, so a
-    // word seen three times cannot beat a word seen sixty times on luck.
+    // word seen three times cannot beat a word seen sixty times on luck. Half a count goes on
+    // top of it: a rare word has next to no prior, and with nothing on the other side its
+    // variance would drown any difference, which in a quiet year is every word worth showing.
     public static double LogOdds(int own, long ownTotal, int other, long otherTotal, int prior, long priorTotal)
     {
         const double PriorWeight = 500;
-        var alpha = Math.Max(0.01, priorTotal <= 0 ? 0.01 : prior * PriorWeight / priorTotal);
+        var alpha = 0.5 + (priorTotal <= 0 ? 0 : prior * PriorWeight / priorTotal);
         var first = Math.Log((own + alpha) / Math.Max(1e-9, ownTotal + PriorWeight - own - alpha));
         var second = Math.Log((other + alpha) / Math.Max(1e-9, otherTotal + PriorWeight - other - alpha));
         var variance = (1 / (own + alpha)) + (1 / (other + alpha));

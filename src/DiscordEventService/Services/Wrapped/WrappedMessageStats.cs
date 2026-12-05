@@ -73,7 +73,7 @@ internal sealed class WrappedMessageStats
             _slice.Messages.Sum(m => m.Text.Tokens.Length),
             _slice.Messages.Select(m => m.Day).Distinct().Count(),
             _slice.Messages.Select(m => m.ChannelId).Distinct().Count(),
-            _slice.Reactions.Count,
+            _slice.Reactions.Count(r => !r.IsSelf),
             WrappedSlice.Hours(_slice.Voice.Sum(v => v.Seconds)),
             previous?.Count,
             previous?.Select(m => m.AuthorId).Distinct().Count());
@@ -186,29 +186,10 @@ internal sealed class WrappedMessageStats
         foreach (var message in own) counts[message.Local.Month - 1]++;
         foreach (var message in _slice.Messages) server[message.Local.Month - 1]++;
 
-        // "Your month" is the one where you were the biggest part of the server, not the one
-        // where everybody wrote a lot; a tiny month would win on noise, hence the floors.
-        int? best = null;
-        double bestShare = 0;
-        for (var month = 0; month < 12; month++)
-        {
-            if (userId is null)
-            {
-                if (best is null || counts[month] > counts[best.Value])
-                    best = month;
-                continue;
-            }
-
-            if (server[month] < 30 || counts[month] < 5)
-                continue;
-
-            var share = Share(counts[month], server[month]);
-            if (share > bestShare)
-                (best, bestShare) = (month, share);
-        }
-
-        if (userId is null && best is { } top)
-            bestShare = Share(counts[top], own.Count);
+        // The best month is the tallest bar. Its share is of the whole year for the server, and of
+        // everything the server wrote that month for a member.
+        var best = Array.IndexOf(counts, counts.Max());
+        var bestShare = userId is null ? Share(counts[best], own.Count) : Share(counts[best], server[best]);
 
         var busiest = own.GroupBy(m => m.Day).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First();
         return new WrappedMonthsDto(counts, server, best + 1, bestShare, WrappedSlice.DayStamp(busiest.Key), busiest.Count());
@@ -241,34 +222,12 @@ internal sealed class WrappedMessageStats
         }
 
         var buckets = Buckets(own);
-        var label = "everywhere";
-        double labelShare = 0, labelLift = 1;
-        foreach (var bucket in new[] { Bucket.Work, Bucket.Night, Bucket.Weekend, Bucket.Evening })
-        {
-            var serverShare = Share(_serverBuckets[(int)bucket], _slice.Messages.Count);
-            if (serverShare <= 0)
-                continue;
+        var (label, labelBucket) = RhythmLabel(buckets, own.Count);
 
-            // Smoothed towards the server's share: five messages at night do not make a night owl.
-            var lift = userId is null
-                ? Share(buckets[(int)bucket], own.Count)
-                : (buckets[(int)bucket] + (10 * serverShare)) / (own.Count + 10) / serverShare;
-            if (lift > labelLift || (userId is null && lift > labelShare))
-            {
-                label = bucket switch
-                {
-                    Bucket.Work => "work",
-                    Bucket.Night => "night",
-                    Bucket.Weekend => "weekend",
-                    _ => "evening",
-                };
-                labelShare = Share(buckets[(int)bucket], own.Count);
-                labelLift = userId is null ? 1 : lift;
-            }
-        }
-
-        if (userId is not null && labelLift < 1.25)
-            (label, labelShare, labelLift) = ("everywhere", 0, 1);
+        // "everywhere" has no bucket: its share is how much of the clock the member covers.
+        var labelShare = labelBucket is { } named ? Share(buckets[(int)named], own.Count) : Share(hours.Count(h => h > 0), 24);
+        var serverShare = labelBucket is { } bucket ? Share(_serverBuckets[(int)bucket], _slice.Messages.Count) : 0;
+        var labelLift = userId is null || serverShare <= 0 ? 1 : labelShare / serverShare;
 
         var mean = Math.Atan2(sin, cos) * 24 / (2 * Math.PI);
         return new WrappedRhythmDto(
@@ -282,6 +241,29 @@ internal sealed class WrappedMessageStats
             Share(buckets[(int)Bucket.Work], own.Count),
             Math.Round(mean < 0 ? mean + 24 : mean, 2),
             latestNight is null ? null : WrappedSlice.LocalStamp(latestNight.CreatedAtUtc));
+    }
+
+    // The part of the week that stands out in somebody's own messages. Each part is measured
+    // against its share of the clock, not against the server: the people who write the most are
+    // the server's average, and next to it they would have no rhythm at all. The night is the
+    // exception: everybody sleeps, so an eighth of the messages between midnight and five is a habit.
+    private static (string Label, Bucket? Bucket) RhythmLabel(int[] buckets, int total)
+    {
+        if (buckets[(int)Bucket.Night] >= 0.12 * total)
+            return ("night", Bucket.Night);
+
+        // Hours of the week in each part: Mon-Fri 8-16, Sat-Sun 5-24, Mon-Fri 18-24.
+        (Bucket Bucket, string Label, double Hours)[] parts =
+        [
+            (Bucket.Work, "work", 40),
+            (Bucket.Weekend, "weekend", 38),
+            (Bucket.Evening, "evening", 30),
+        ];
+        var best = parts
+            .Select(p => (p.Bucket, p.Label, Lift: buckets[(int)p.Bucket] / (double)total / (p.Hours / 168)))
+            .OrderByDescending(p => p.Lift)
+            .First();
+        return best.Lift >= 1.4 ? (best.Label, best.Bucket) : ("everywhere", null);
     }
 
     private static int[] Buckets(IEnumerable<WrappedMessage> messages)
@@ -368,7 +350,8 @@ internal sealed class WrappedMessageStats
         var totals = _slice.Messages.GroupBy(m => m.ChannelId).ToDictionary(g => g.Key, g => g.Count());
         return [.. own.GroupBy(m => m.ChannelId)
             .Select(g => new WrappedChannelStatDto(
-                g.Key, _slice.ChannelName(g.Key), g.Count(), Share(g.Count(), own.Count), Share(g.Count(), totals[g.Key])))
+                g.Key, _slice.ChannelName(g.Key), _data.Channels.TryGetValue(g.Key, out var channel) && channel.IsVoice,
+                g.Count(), Share(g.Count(), own.Count), Share(g.Count(), totals[g.Key])))
             .OrderByDescending(c => c.Messages)
             .ThenBy(c => c.Id)
             .Take(6)];
@@ -383,7 +366,7 @@ internal sealed class WrappedMessageStats
         var cohortYear = WrappedPeriod.ToLocal(all.Count > 0 ? all[0].CreatedAtUtc : user?.JoinedAtUtc ?? _data.LoadedAtUtc).Year;
 
         var cohort = _data.MessagesByAuthor
-            .Where(p => p.Key != userId && p.Value[0].Local.Year == cohortYear)
+            .Where(p => p.Key != userId && p.Value[0].Local.Year == cohortYear && _data.IsPresentable(p.Key))
             .OrderByDescending(p => p.Value.Count)
             .ThenBy(p => p.Key)
             .Take(6)
@@ -576,14 +559,14 @@ internal sealed class WrappedMessageStats
         var debuts = _slice.Period.IsAllTime
             ? []
             : _data.MessagesByAuthor
-                .Where(p => _slice.Period.Contains(p.Value[0].CreatedAtUtc))
+                .Where(p => _slice.Period.Contains(p.Value[0].CreatedAtUtc) && _data.IsPresentable(p.Key))
                 .OrderBy(p => p.Value[0].CreatedAtUtc)
                 .Select(p => _slice.Member(p.Key))
                 .ToList();
 
         var oldest = cohorts.First(c => c.Active > 0).Year;
         var oldGuard = cohortOf
-            .Where(p => p.Value == oldest && _counts.ContainsKey(p.Key))
+            .Where(p => p.Value == oldest && _counts.ContainsKey(p.Key) && _data.IsPresentable(p.Key))
             .OrderByDescending(p => _counts[p.Key])
             .ThenBy(p => p.Key)
             .Take(8)

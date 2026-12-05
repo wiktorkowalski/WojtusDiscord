@@ -19,6 +19,7 @@ internal sealed partial class WrappedSlice
         Period = period;
 
         Messages = Between(data.Messages, period.FromUtc, period.ToUtc);
+        Chat = [.. Messages.Where(m => !m.ToBot)];
         ByAuthor = Messages.GroupBy(m => m.AuthorId).ToDictionary(g => g.Key, g => g.ToList());
 
         Reactions = [.. data.Reactions.Where(r => period.Contains(r.Message.CreatedAtUtc))];
@@ -53,6 +54,11 @@ internal sealed partial class WrappedSlice
     public WrappedPeriod Period { get; }
 
     public IReadOnlyList<WrappedMessage> Messages { get; }
+
+    // The messages said to people: what a conversation, a rally or a run of messages is made of.
+    // A command or a question to a bot gets an answer from the bot, which is not in Messages, so
+    // two people queueing songs would otherwise look like two people talking.
+    public IReadOnlyList<WrappedMessage> Chat { get; }
     public IReadOnlyDictionary<ulong, List<WrappedMessage>> ByAuthor { get; }
 
     // Reactions on the messages of the period.

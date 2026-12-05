@@ -102,6 +102,8 @@ public sealed record WrappedHistoryYearDto(
     WrappedEmoteDto? TopEmote,
     double NightShare);
 
+// BestMonth: 1-12, the month with the most messages. BestMonthShare: for the server, that
+// month's share of the period; for a member, their share of what the server wrote that month.
 public sealed record WrappedMonthsDto(
     IReadOnlyList<int> Counts,
     IReadOnlyList<int> ServerCounts,
@@ -110,9 +112,10 @@ public sealed record WrappedMonthsDto(
     string? BusiestDayLocal,
     int BusiestDayCount);
 
-// Heatmap: 7 x 24, Monday first, row-major. Label: "work" | "night" | "weekend" | "evening" |
-// "everywhere"; LabelShare is the share of messages in that bucket and LabelLift how many times
-// more that is than the server's share.
+// Heatmap: 7 x 24, Monday first, row-major. Label: "work" (Mon-Fri 8-16) | "night" (0-5) |
+// "weekend" | "evening" (Mon-Fri from 18) | "everywhere". LabelShare is the share of messages in
+// that part of the week and LabelLift how many times more that is than the server's share; for
+// "everywhere" LabelShare is the share of the day's 24 hours with at least one message.
 public sealed record WrappedRhythmDto(
     IReadOnlyList<int> Heatmap,
     int PeakHour,
@@ -135,7 +138,8 @@ public sealed record WrappedStreakDto(
     int? ComebackGapDays,
     string? ComebackLocal);
 
-public sealed record WrappedChannelStatDto(ulong Id, string Name, int Messages, double Share, double ShareOfChannel);
+// IsVoice: the text chat of a voice channel, which Discord does not write with a "#".
+public sealed record WrappedChannelStatDto(ulong Id, string Name, bool IsVoice, int Messages, double Share, double ShareOfChannel);
 
 public sealed record WrappedTenureDto(
     DateTime? FirstMessageUtc,
@@ -376,6 +380,8 @@ public sealed record WrappedServerVoiceDto(
 
 // ---- Games, music, devices ----
 
+// Players: everybody with half an hour in the game; in the server's list, the people with two
+// active hours in it, which is what that list is ordered by.
 public sealed record WrappedGameDto(string Name, double Hours, double ActiveHours, int Days, int Players);
 
 // Loyalty: "monogamy" | "hopper" | "collector".
@@ -406,6 +412,7 @@ public sealed record WrappedServerGamesDto(
     WrappedSquadDto? Squad,
     WrappedPersonValueDto? TopPlayer);
 
+// EstimatedTracks: the hours at three and a half minutes a song (presence does not say what plays).
 public sealed record WrappedListeningDto(double Hours, int Days, int Sessions, double LongestHours, int? EstimatedTracks, int Rank, int RankOf);
 
 // Shares of the time with any client online. Label: "phone" | "desktop" | "both" | "browser".

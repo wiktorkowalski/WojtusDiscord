@@ -139,12 +139,12 @@ internal sealed class WrappedAwards
             .Select(g => (g.Key, Count: g.Count(), Share: WrappedSlice.Share(g.Count(), totals[g.Key])))
             .OrderByDescending(c => c.Share).ThenBy(c => c.Key)
             .FirstOrDefault();
-        if (corner.Count > 0 && titles.Add($"Ambasador #{_slice.ChannelName(corner.Key)}"))
+        if (corner.Count > 0 && titles.Add($"Ambasador {ChannelLabel(corner.Key)}"))
         {
             channels.Add(corner.Key);
             return new WrappedAwardDto(
-                "ambasador", $"Ambasador #{_slice.ChannelName(corner.Key)}",
-                $"{Count(corner.Count, "wiadomość", "wiadomości", "wiadomości")} na #{_slice.ChannelName(corner.Key)}. Placówka działa bez zarzutu.",
+                "ambasador", $"Ambasador {ChannelLabel(corner.Key)}",
+                $"{Count(corner.Count, "wiadomość", "wiadomości", "wiadomości")} na {ChannelLabel(corner.Key)}. Placówka działa bez zarzutu.",
                 "rare", "🧭", member);
         }
 
@@ -301,10 +301,10 @@ internal sealed class WrappedAwards
         {
             var counts = channel.GroupBy(m => m.AuthorId).ToDictionary(g => g.Key, g => g.Count());
             var total = channel.Count();
-            var name = _slice.ChannelName(channel.Key);
-            awards.Add(new Definition($"wojt:{channel.Key}", $"Wójt #{name}", "🏘️", 2, true, p =>
+            var name = ChannelLabel(channel.Key);
+            awards.Add(new Definition($"wojt:{channel.Key}", $"Wójt {name}", "🏘️", 2, true, p =>
                 counts.TryGetValue(p.Id, out var own) && own >= 50 && own >= 0.35 * total
-                    ? new(Ratio(own, total), $"{Percent(Ratio(own, total))} wszystkich wiadomości na #{name}. Gmina w dobrych rękach.")
+                    ? new(Ratio(own, total), $"{Percent(Ratio(own, total))} wszystkich wiadomości na {name}. Gmina w dobrych rękach.")
                     : null)
             { ChannelId = channel.Key });
         }
@@ -353,6 +353,10 @@ internal sealed class WrappedAwards
     }
 
     private static double Ratio(double part, double whole) => whole <= 0 ? 0 : part / whole;
+
+    // "#memes", and "🔊 Gramy" for the chat of a voice channel, the way Discord lists them.
+    private string ChannelLabel(ulong channelId) =>
+        _data.Channels.TryGetValue(channelId, out var channel) && channel.IsVoice ? $"🔊 {channel.Name}" : $"#{_slice.ChannelName(channelId)}";
 
     private Profile Measure(ulong userId)
     {

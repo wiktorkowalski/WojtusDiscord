@@ -36,8 +36,8 @@ internal sealed class WrappedStory
 
     public WrappedServerDto Server => _server.Value;
 
-    // Null = nobody the story could be about: not a member the bot knows, a bot, or somebody
-    // who never wrote, reacted or sat on voice here.
+    // Null = nobody the story could be about: not a member the bot knows, a bot, a deleted
+    // account, or somebody who never wrote, reacted or sat on voice here.
     public WrappedPersonalDto? Personal(ulong userId) =>
         _personal.GetOrAdd(userId, id => new Lazy<WrappedPersonalDto?>(() => BuildPersonal(id))).Value;
 
@@ -85,7 +85,7 @@ internal sealed class WrappedStory
     private WrappedPersonalDto? BuildPersonal(ulong userId)
     {
         var data = _slice.Data;
-        if (data.Human(userId) is null
+        if (!data.IsPresentable(userId)
             || (data.AllOf(userId).Count == 0 && !data.Voice.Any(v => v.UserId == userId) && !data.Reactions.Any(r => r.ReactorId == userId)))
             return null;
 
