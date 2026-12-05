@@ -160,7 +160,11 @@ internal sealed partial class WrappedSlice
                 .Select(g => new WrappedEmoteCountDto(Emote(g.First().Emote), g.Count()))
                 .OrderByDescending(e => e.Count)
                 .ThenBy(e => e.Emote.Name, StringComparer.Ordinal)
-                .Take(6)]);
+                .Take(6)],
+            [.. CustomEmote().Matches(message.Content)
+                .Select(m => new WrappedEmoteDto(
+                    m.Groups[1].Value, ulong.Parse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture), m.Value.StartsWith("<a", StringComparison.Ordinal)))
+                .DistinctBy(e => e.Name)]);
     }
 
     // Reactions on any message, also one outside the period (a quote of an old first message).
@@ -254,7 +258,7 @@ internal sealed partial class WrappedSlice
     [GeneratedRegex(@"<@&\d+>")]
     private static partial Regex RoleMention();
 
-    [GeneratedRegex(@"<a?:(\w+):\d+>")]
+    [GeneratedRegex(@"<a?:(\w+):(\d{1,19})>")]
     private static partial Regex CustomEmote();
 
     [GeneratedRegex(@"<t:\d+(?::\w)?>")]

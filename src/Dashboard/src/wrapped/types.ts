@@ -84,6 +84,8 @@ export interface WrappedQuote {
   memeAttachmentId: string | null
   reactors: number
   reactions: WrappedEmoteCount[]
+  /** The custom emotes the content names as ":name:". */
+  emotes: WrappedEmote[]
 }
 
 export interface WrappedDirectoryEntry {
@@ -646,7 +648,8 @@ export interface WrappedBot {
   topAsker: WrappedPersonValue | null
 }
 
-export type WrappedRarity = 'legendary' | 'epic' | 'rare'
+// 'common' is no award: the ticket of a member who was around too little for a title.
+export type WrappedRarity = 'legendary' | 'epic' | 'rare' | 'common'
 
 export interface WrappedAward {
   key: string

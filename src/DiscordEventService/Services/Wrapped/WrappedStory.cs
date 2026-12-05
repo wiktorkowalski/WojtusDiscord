@@ -120,7 +120,7 @@ internal sealed class WrappedStory
                 ?? new WrappedQuirksDto(0, 0, 0, null, 0, 0, 0, [], 0, 0, null, 0, null, 0, 0, 0, null, 0),
             Section("milestones", () => _messages.Milestones(userId)),
             List("records", () => _messages.PersonalRecords(userId)),
-            Section("award", () => _awards.Of(userId)));
+            Section("award", () => _awards.Of(userId) ?? _awards.Ticket(userId)));
     }
 
     // One slide's numbers must not cost the whole story: a section that throws is logged and

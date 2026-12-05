@@ -1253,6 +1253,7 @@ function quirks(d: WrappedPersonal): SlideSpec | null {
 function card(d: WrappedPersonal): SlideSpec | null {
   const award = d.award
   if (award === null) return null
+  const ticket = award.rarity === 'common'
   const stats: CardStat[] = []
   if (d.volume !== null) stats.push({ value: nf(d.volume.messages), label: plural(d.volume.messages, N.message) })
   if (d.voice !== null && d.voice.hours >= 1) stats.push({ value: hours(d.voice.hours), label: 'na głosowym' })
@@ -1272,8 +1273,10 @@ function card(d: WrappedPersonal): SlideSpec | null {
     'gold',
     0,
     <>
-      <Kicker>Twój tytuł · {periodName(d.period)}</Kicker>
-      <h2 className="wr-h is-sm">Ale jedno robisz tu najlepiej.</h2>
+      <Kicker>
+        {ticket ? 'Twój bilet' : 'Twój tytuł'} · {periodName(d.period)}
+      </Kicker>
+      <h2 className="wr-h is-sm">{ticket ? 'Widownia to też część spektaklu.' : 'Ale jedno robisz tu najlepiej.'}</h2>
       <AwardCard
         award={award}
         edition={d.period.year === null ? 'kronika' : `edycja ${d.period.year}`}

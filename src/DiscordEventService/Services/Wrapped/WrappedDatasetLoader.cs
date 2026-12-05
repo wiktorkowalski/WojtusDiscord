@@ -19,6 +19,12 @@ internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions
     private const long DiscordEpochMs = 1420070400000;
     private const string WebhookDiscriminator = "0000";
 
+    // A deleted account was a bot when it answered this many commands this fast, and that was this
+    // much of all it wrote. A person in a channel full of commands gets there by accident now and then.
+    private const int MinCommandAnswers = 10;
+    private const double MinCommandAnswerShare = 0.1;
+    private static readonly TimeSpan CommandAnswerWindow = TimeSpan.FromSeconds(5);
+
     [GeneratedRegex(@"<@!?(\d+)>")]
     private static partial Regex UserMention();
 
@@ -65,6 +71,30 @@ internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions
                 IsEdited = m.EditedAtUtc != null,
             })
             .ToListAsync(cancellationToken);
+
+        // A bot whose account was deleted is "Deleted User" like anybody who left, and no flag says
+        // what it was. What it did says it: it kept answering commands within seconds.
+        Dictionary<Guid, (int Answers, int Messages)> deleted = [];
+        Dictionary<Guid, (Guid AuthorId, DateTime AtUtc, bool IsCommand)> lastIn = [];
+        foreach (var row in messageRows)
+        {
+            var isCommand = WrappedText.IsCommand(row.Content ?? string.Empty);
+            if (!isCommand && users.TryGetValue(row.AuthorId, out var writer) && writer is { IsDeleted: true, IsBot: false })
+            {
+                var answers = lastIn.TryGetValue(row.ChannelId, out var last) && last.IsCommand && last.AuthorId != row.AuthorId
+                    && row.CreatedAtUtc - last.AtUtc <= CommandAnswerWindow;
+                var seen = deleted.GetValueOrDefault(row.AuthorId);
+                deleted[row.AuthorId] = (seen.Answers + (answers ? 1 : 0), seen.Messages + 1);
+            }
+
+            lastIn[row.ChannelId] = (row.AuthorId, row.CreatedAtUtc, isCommand);
+        }
+
+        foreach (var (id, seen) in deleted)
+        {
+            if (seen.Answers >= MinCommandAnswers && seen.Answers >= MinCommandAnswerShare * seen.Messages)
+                usersBySnowflake[users[id].Id] = users[id] = users[id] with { IsBot = true };
+        }
 
         List<WrappedMessage> messages = new(messageRows.Count);
         Dictionary<ulong, ulong> messageAuthors = new(messageRows.Count);

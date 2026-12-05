@@ -46,6 +46,7 @@ public sealed record WrappedPersonValueDto(WrappedMemberDto Member, double Value
 
 // A message a slide may show. Content has mentions and custom emotes rendered as text.
 // MemeAttachmentId: set when the message carries an indexed meme image (the thumbnail endpoint serves it).
+// Emotes: the custom emotes the content names as ":name:", so a slide can draw them.
 public sealed record WrappedQuoteDto(
     ulong MessageId,
     ulong ChannelId,
@@ -56,7 +57,8 @@ public sealed record WrappedQuoteDto(
     bool HasAttachments,
     ulong? MemeAttachmentId,
     int Reactors,
-    IReadOnlyList<WrappedEmoteCountDto> Reactions);
+    IReadOnlyList<WrappedEmoteCountDto> Reactions,
+    IReadOnlyList<WrappedEmoteDto> Emotes);
 
 public sealed record WrappedDirectoryEntryDto(WrappedMemberDto Member, int Messages, double VoiceHours, string? AwardTitle);
 

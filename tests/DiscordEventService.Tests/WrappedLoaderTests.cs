@@ -156,6 +156,39 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         Assert.False(data.Messages.Single(m => m.Id == 2005).ToBot);
     }
 
+    // A bot whose account is gone looks like anybody who left. It gives itself away by answering
+    // commands within seconds, time after time; somebody who left and once wrote right after a
+    // command stays a person, and so does the bot's twin that answered too rarely or too late.
+    [Theory]
+    [InlineData(10, 2, true)]
+    [InlineData(9, 2, false)]
+    [InlineData(10, 6, false)]
+    public async Task Load_ADeletedAccountThatKeptAnsweringCommands_IsABot(int answers, int secondsLater, bool expectBot)
+    {
+        const ulong GoneBot = 31;
+        const ulong GonePerson = 32;
+        await AddUserAsync(GoneBot, "Deleted User 1a2b3c4d", discriminator: "0000");
+        await AddUserAsync(GonePerson, "deleted_user_5e6f7a8b9c0d");
+        for (var i = 0; i < answers; i++)
+        {
+            AddMessage(3000 + (2 * (ulong)i), Bob, General, 30 + i, "gd:stats");
+            AddMessage(3001 + (2 * (ulong)i), GoneBot, General, 30 + i, "Statystyki serwera: webhook, kanały, role", second: secondsLater);
+        }
+
+        AddMessage(3100, Bob, General, 50, "!!!play cos");
+        AddMessage(3101, GonePerson, General, 50, "o, znowu muzyka", second: 2);
+        AddMessage(3102, GonePerson, General, 52, "byłem tu kiedyś");
+        await _db.SaveChangesAsync();
+
+        var data = await NewLoader(NewContext()).LoadAsync(DateTime.UtcNow, CancellationToken.None);
+
+        Assert.NotNull(data);
+        Assert.Equal(expectBot, data.Users[GoneBot].IsBot);
+        Assert.Equal(expectBot, !data.Messages.Any(m => m.AuthorId == GoneBot));
+        Assert.False(data.Users[GonePerson].IsBot);
+        Assert.Equal(2, data.Messages.Count(m => m.AuthorId == GonePerson));
+    }
+
     [Fact]
     public async Task Load_WithoutAGuild_IsNull()
     {
@@ -246,7 +279,8 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         _channels[discordId] = channel.Id;
     }
 
-    private void AddMessage(ulong discordId, ulong author, ulong channel, int minute, string content, ulong? replyTo = null, bool deleted = false) =>
+    private void AddMessage(
+        ulong discordId, ulong author, ulong channel, int minute, string content, ulong? replyTo = null, bool deleted = false, int second = 0) =>
         _db.Messages.Add(new MessageEntity
         {
             DiscordId = discordId,
@@ -255,7 +289,7 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
             AuthorId = _users[author],
             Content = content,
             ReplyToDiscordId = replyTo,
-            CreatedAtUtc = Start.AddMinutes(minute),
+            CreatedAtUtc = Start.AddMinutes(minute).AddSeconds(second),
             IsDeleted = deleted,
             DeletedAtUtc = deleted ? Start.AddMinutes(minute + 1) : null,
         });

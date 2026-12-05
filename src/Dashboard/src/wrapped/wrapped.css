@@ -1999,6 +1999,8 @@
 
 .wr-card.is-legendary { --rim: var(--wr-gold); --foil: conic-gradient(from calc(var(--mx, 0.5) * 360deg), #ff6a2b, #f7c61b, #79e2b4, #2f44e6, #b7a3ff, #e2318d, #ff6a2b); }
 .wr-card.is-epic { --rim: var(--wr-lilac); --foil: linear-gradient(calc(100deg + var(--mx, 0.5) * 60deg), transparent 20%, #b7a3ff 45%, #e2318d 55%, transparent 80%); }
+/* A ticket, not a title: paper, no foil to speak of. */
+.wr-card.is-common { --rim: #cfc7b4; --foil: linear-gradient(calc(100deg + var(--mx, 0.5) * 60deg), transparent 40%, #cfc7b4 50%, transparent 60%); }
 .wr-card.is-rare { --rim: #8fb4ff; --foil: linear-gradient(calc(100deg + var(--mx, 0.5) * 60deg), transparent 30%, #8fb4ff 50%, transparent 70%); }
 
 .wr-card-foil {

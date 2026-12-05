@@ -106,19 +106,20 @@ internal sealed class WrappedTextStats
             + "wolisz lubi lubie lubisz lubia czuje czujesz pisze piszesz pisza mowia gada gadam gadasz siedzi siedze siedzisz "
             + "siedza czeka czekam czekasz szuka szukam kupi kupie kupisz mogl mogla mogli moglem moglam szedl szla szlo szli "
             + "poszedl poszla poszlo poszli przyszedl przyszla przyszlo przyszli wyszedl wyszla wyszlo wyszli doszedl doszla "
-            + "doszlo doszli wszedl weszla weszlo weszli przeszedl przeszla przeszlo przeszli zaszlo zeszlo odszedl odeszla")
+            + "doszlo doszli wszedl weszla weszlo weszli przeszedl przeszla przeszlo przeszli zaszlo zeszlo odszedl odeszla "
+            + "dzieje dzialo przepraszam pozdrawiam zapraszam polecam dziekuje")
             .Split(' '),
     ];
 
     // The endings a noun takes in its cases, the longest first, and what stands there in the form
-    // a dictionary lists: "minecrafta" -> "minecraft", "serwerze" -> "serwer", "siatkówce" ->
-    // "siatkówka", "robocie" -> "robot" or "robota", whichever the server says more. Only the
-    // turns that cannot land on another case: "gry" and "pracy" stay.
+    // a dictionary lists: "minecrafta" -> "minecraft", "serwerze" -> "serwer", "pracy" -> "praca",
+    // "ziemi" -> "ziemia", "siatkówce" -> "siatkówka". Where two fit ("mody": "mod" or "moda") the
+    // server's own use decides.
     private static readonly (string Ending, string[] Instead)[] CaseEndings =
     [
-        ("ami", [""]), ("ach", [""]), ("dzie", ["d", "da"]), ("owi", [""]), ("iem", [""]), ("rze", ["r", "ra"]),
-        ("cie", ["t", "ta"]), ("ce", ["ka"]), ("dze", ["ga"]), ("em", [""]), ("ow", [""]), ("ie", [""]), ("a", [""]),
-        ("u", [""]), ("y", [""]), ("i", [""]), ("ę", ["a"]),
+        ("ami", ["", "a"]), ("ach", ["", "a"]), ("dzie", ["d", "da"]), ("owi", [""]), ("iem", [""]), ("rze", ["r", "ra"]),
+        ("cie", ["t"]), ("ce", ["ka"]), ("dze", ["ga"]), ("em", [""]), ("ow", [""]), ("ie", ["", "a"]), ("a", [""]),
+        ("u", [""]), ("y", ["", "a"]), ("i", ["", "a", "ia"]), ("ę", ["a"]),
     ];
 
     // The past tense as people type it, with "ł" or without, the longest ending first.
@@ -280,9 +281,15 @@ internal sealed class WrappedTextStats
                 || !stems.Add(WrappedText.Stem(candidate.Word)))
                 continue;
 
+            // "grę" is theirs: the slide says "gra", once.
+            var named = BaseForm(candidate.Word, use.Display);
+            if (named != candidate.Word && !stems.Add(WrappedText.Stem(named)) && WrappedText.Stem(named) != WrappedText.Stem(candidate.Word))
+                continue;
+
             var multiplier = (candidate.Own + 0.5) / (ownTotal + 1) / ((candidate.Other + 0.5) / (otherTotal + 1));
             picked.Add(new WrappedSignatureWordDto(
-                use.Display, candidate.Own, Math.Round(Math.Min(multiplier, 99), 1), candidate.Other == 0));
+                named == candidate.Word ? use.Display : _typed.Value.Spellings.GetValueOrDefault(named, named),
+                candidate.Own, Math.Round(Math.Min(multiplier, 99), 1), candidate.Other == 0));
             if (picked.Count == 3)
                 break;
         }
@@ -486,10 +493,11 @@ internal sealed class WrappedTextStats
         return history;
     }
 
-    // The form a dictionary lists, when the history knows it and uses it more than this one:
-    // "minecrafta" -> "minecraft", "serwerze" -> "serwer", "grę" -> "gra". A guess that is not
-    // made unless it is safe: "pracy" stays where people say "w pracy" more than "praca", and
-    // "życie" is nobody's case of anything.
+    // The form a dictionary lists, when the server's history knows it: "minecrafta" ->
+    // "minecraft", "w pracy" -> "praca", "grę" -> "gra". People say "w pracy" far more than
+    // "praca", so the listed form only has to be there, a tenth as often. A word in "-a" is
+    // different: it may be the listed form itself ("nuta", next to "tyle nut"), so there the
+    // bare word has to be about as common as this one.
     private string BaseForm(string folded, string spelling)
     {
         var known = _data.Corpus.Words;
@@ -498,13 +506,20 @@ internal sealed class WrappedTextStats
         {
             // The one ending told by its Polish letter: "pracę" is a case of "praca", "prace" may be the plural.
             var cut = ending == "ę" ? (spelling.EndsWith('ę') ? 1 : 0) : folded.EndsWith(ending, StringComparison.Ordinal) ? ending.Length : 0;
-            if (cut == 0 || folded.Length - cut < 1)
+            if (cut == 0 || folded.Length - cut < 2)
                 continue;
 
+            // "życie", "zdjęcie", "świecie": no case of a word in "-c" or "-ca".
             var stem = folded[..^cut];
+            if (ending == "ie" && stem[^1] == 'c')
+                continue;
+
+            var least = ending == "a" ? Math.Max(2, (own + 1) / 2) : Math.Max(2, (own + 9) / 10);
             var named = instead
+                // "granie" is no case of "grana".
+                .Where(tail => !(ending == "ie" && tail == "a" && (stem.EndsWith("an", StringComparison.Ordinal) || stem.EndsWith("en", StringComparison.Ordinal))))
                 .Select(tail => stem + tail)
-                .Where(form => form.Length >= 3 && known.GetValueOrDefault(form) > own && Topical(form) && !IsFiller(form)
+                .Where(form => form.Length >= 3 && known.GetValueOrDefault(form) >= least && Topical(form) && !IsFiller(form)
                     && !IsVerbForm(form, _typed.Value.Spellings.GetValueOrDefault(form, form)))
                 .OrderByDescending(form => known[form])
                 .ThenBy(form => form, StringComparer.Ordinal)

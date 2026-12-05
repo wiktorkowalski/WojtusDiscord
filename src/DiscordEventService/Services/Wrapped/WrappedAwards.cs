@@ -55,6 +55,22 @@ internal sealed class WrappedAwards
 
     public WrappedAwardDto? Of(ulong userId) => _awards.Value.GetValueOrDefault(userId);
 
+    // For whoever was around too little for a title: a seat in the audience, so that every story
+    // ends with a card. It is no award: the gala and the list of members never show it.
+    public WrappedAwardDto Ticket(ulong userId)
+    {
+        var seat = WrappedSlice.Hash(userId.ToString(CultureInfo.InvariantCulture));
+        var messages = _slice.Of(userId).Count;
+        var voice = WrappedSlice.Hours(_slice.VoiceSeconds.GetValueOrDefault(userId));
+        var given = _social.ReactionProfile(userId).Given;
+        var seen = messages > 0 ? $"{Count(messages, "wiadomość", "wiadomości", "wiadomości")}, reszta to patrzenie."
+            : voice >= 1 ? $"{Hours(voice)} na głosowym i ani słowa na piśmie."
+            : given > 0 ? $"{Count(given, "rozdana reakcja", "rozdane reakcje", "rozdanych reakcji")} i ani jednej wiadomości."
+            : "Bez słowa, ale obecność odnotowana.";
+        return new WrappedAwardDto(
+            "bilet", "Bilet na Widownię", $"Rząd {(seat % 12) + 1}, miejsce {(seat / 12 % 24) + 1}. {seen}", "common", "🎟️", _slice.Member(userId));
+    }
+
     private Dictionary<ulong, WrappedAwardDto> Assign()
     {
         var profiles = _social.Everyone.Order()
