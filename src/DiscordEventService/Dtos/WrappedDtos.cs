@@ -220,10 +220,12 @@ public sealed record WrappedStyleDto(
     string? StretchWord,
     int StretchLength);
 
+// WordOfYearRunnersUp: up to two words next in line, empty without a word of the year.
 public sealed record WrappedServerWordsDto(
     string? WordOfYear,
     int WordOfYearMessages,
     int WordOfYearAuthors,
+    IReadOnlyList<string> WordOfYearRunnersUp,
     IReadOnlyList<string?> MonthWords,
     int Words,
     double SwearsPer100,

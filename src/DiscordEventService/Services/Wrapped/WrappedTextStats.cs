@@ -11,6 +11,9 @@ internal sealed class WrappedTextStats
     // Two-sided 5%: below it a difference between one person and the rest may be luck.
     private const double Significant = 1.96;
 
+    // One-sided 5%: the bar for a year that the two-sided one leaves without a single word.
+    private const double Leaning = 1.645;
+
     private static readonly TimeSpan RunBreak = TimeSpan.FromSeconds(120);
 
     private static readonly string[] TraitNames = ["endDot", "ellipsis", "capsLock", "stretch", "noPunctuation", "exclamation"];
@@ -58,6 +61,9 @@ internal sealed class WrappedTextStats
         + "monika natalia julia zuzia asia gosia agata ewa paulina karolina weronika wiktoria iza justyna dominika sylwia "
         + "klaudia patrycja martyna").Split(' ');
 
+    // How the usual spelling of an infinitive or of a first-person past tense ends.
+    private static readonly string[] VerbEndings = ["ć", "łem", "łam", "łeś", "łaś", "liśmy", "łyśmy"];
+
     private readonly WrappedSlice _slice;
     private readonly WrappedDataset _data;
     private readonly Lazy<WrappedCorpus> _corpus;
@@ -91,13 +97,18 @@ internal sealed class WrappedTextStats
         var scope = _slice.Period.IsAllTime ? "all" : "year";
         var corpus = _corpus.Value;
         IReadOnlyList<WrappedMessage> messages = _slice.Of(userId);
-        var signature = Signature(userId, corpus, messages);
+        var signature = Signature(userId, corpus, messages, relaxed: false);
         if (signature.Count == 0 && !_slice.Period.IsAllTime)
         {
-            // A quiet year says nothing; the whole history still knows the person.
-            var wider = Signature(userId, _data.Corpus, _data.AllOf(userId));
-            if (wider.Count > 0)
-                (signature, scope, corpus, messages) = (wider, "all", _data.Corpus, _data.AllOf(userId));
+            // A quiet year: first a lower bar for the year's own words, then the whole history,
+            // which still knows the person.
+            signature = Signature(userId, corpus, messages, relaxed: true);
+            if (signature.Count == 0)
+            {
+                var wider = Signature(userId, _data.Corpus, _data.AllOf(userId), relaxed: false);
+                if (wider.Count > 0)
+                    (signature, scope, corpus, messages) = (wider, "all", _data.Corpus, _data.AllOf(userId));
+            }
         }
 
         var text = messages.Where(WrappedCorpus.Counts).ToList();
@@ -116,7 +127,8 @@ internal sealed class WrappedTextStats
     // How many different words the member used in the period.
     public int Vocabulary(ulong userId) => _corpus.Value.ByAuthor.TryGetValue(userId, out var own) ? own.Count : 0;
 
-    private List<WrappedSignatureWordDto> Signature(ulong userId, WrappedCorpus corpus, IReadOnlyList<WrappedMessage> messages)
+    private List<WrappedSignatureWordDto> Signature(
+        ulong userId, WrappedCorpus corpus, IReadOnlyList<WrappedMessage> messages, bool relaxed)
     {
         if (!corpus.ByAuthor.TryGetValue(userId, out var own) || corpus.AuthorTotals[userId] < 200)
             return [];
@@ -127,7 +139,8 @@ internal sealed class WrappedTextStats
             return [];
 
         // A light writer gets a lower bar, the prior still keeps flukes out.
-        var (minMessages, minDays) = messages.Count < 300 ? (3, 2) : (4, 3);
+        var (minMessages, minDays) = relaxed || messages.Count < 300 ? (3, 2) : (4, 3);
+        var bar = relaxed ? Leaning : Significant;
         var prior = _data.Corpus;
         var candidates = own
             .Where(w => w.Value >= minMessages && Showable(w.Key))
@@ -137,7 +150,7 @@ internal sealed class WrappedTextStats
                 var z = WrappedCorpus.LogOdds(w.Value, ownTotal, other, otherTotal, prior.Words.GetValueOrDefault(w.Key), prior.Total);
                 return (Word: w.Key, Own: w.Value, Other: other, Z: z);
             })
-            .Where(c => c.Z >= Significant)
+            .Where(c => c.Z >= bar)
             .OrderByDescending(c => c.Z)
             .ThenBy(c => c.Word, StringComparer.Ordinal)
             .Take(40)
@@ -163,15 +176,23 @@ internal sealed class WrappedTextStats
         return picked;
     }
 
-    // A word a slide may put a name next to.
-    private bool Showable(string word) =>
+    // A word a slide may put a name next to: not one the whole server uses anyway.
+    private bool Showable(string word) => Topical(word) && !_common.Value.Contains(word);
+
+    // A word a slide may give to a month, a year or one night. The server's own filler stays in:
+    // "minecraft" is nobody's word here, and still the word of the month of the new world.
+    private bool Topical(string word) =>
         WrappedText.IsWord(word)
         && !WrappedText.IsStopWord(word)
-        && !_common.Value.Contains(word)
         && !WrappedCorpus.IsLaughWord(word)
         && WrappedText.SwearRoot(word) is null
         && !WrappedText.IsSlur(word)
+        && !WrappedText.IsSensitive([word])
         && !IsName(word);
+
+    // "znać", "chciałem": how people talk, not what about. Told by the Polish letters of the
+    // usual spelling, so "problem", "golem" and "epic" are not taken for verbs.
+    private static bool IsVerbForm(string spelling) => VerbEndings.Any(e => spelling.EndsWith(e, StringComparison.Ordinal));
 
     // "kuby", "kubie", "wiktorowi": a name stem with an ending of a few letters.
     private bool IsName(string word) =>
@@ -772,7 +793,7 @@ internal sealed class WrappedTextStats
         if (corpus.Total < 500)
             return null;
 
-        var (word, messages, authors) = WordOfYear(corpus);
+        var (word, messages, authors, runnersUp) = WordOfYear(corpus);
         var swears = _swears.Value.Values;
         var greetings = _slice.Messages
             .Where(m => WrappedCorpus.Counts(m) && Greetings.ContainsKey(m.Text.Folded[0]))
@@ -788,22 +809,26 @@ internal sealed class WrappedTextStats
             word,
             messages,
             authors,
+            runnersUp,
             MonthWords(corpus),
             _slice.Messages.Sum(m => m.Text.Tokens.Length),
             Math.Round(100.0 * swears.Sum(s => s.Total) / Math.Max(1, swears.Sum(s => s.TextMessages)), 1),
             greetings);
     }
 
-    // The word this year had and the other years did not, used by several people, not one.
-    private (string? Word, int Messages, int Authors) WordOfYear(WrappedCorpus corpus)
+    // The word this year had more of than the other years, used by several people, not one, with
+    // the two next in line.
+    private (string? Word, int Messages, int Authors, List<string> RunnersUp) WordOfYear(WrappedCorpus corpus)
     {
         var all = _data.Corpus;
         var otherTotal = all.Total - corpus.Total;
         if (_slice.Period.IsAllTime || otherTotal < 500)
-            return (null, 0, 0);
+            return (null, 0, 0, []);
 
-        var best = corpus.Words
-            .Where(w => w.Value >= 10 && corpus.AuthorsOf[w.Key].Count >= 4 && Showable(w.Key))
+        // A year of a few thousand words cannot ask for ten messages.
+        var minMessages = (int)Math.Clamp(corpus.Total / 1500, 6, 10);
+        var ranked = corpus.Words
+            .Where(w => w.Value >= minMessages && corpus.AuthorsOf[w.Key].Count >= 3 && Topical(w.Key))
             .Where(w => corpus.AuthorsOf[w.Key].Max(a => corpus.ByAuthor[a][w.Key]) <= 0.5 * w.Value)
             .Select(w => (
                 Word: w.Key,
@@ -812,11 +837,27 @@ internal sealed class WrappedTextStats
             .Where(w => w.Z >= Significant)
             .OrderByDescending(w => w.Z)
             .ThenBy(w => w.Word, StringComparer.Ordinal)
-            .FirstOrDefault();
-        if (best.Word is null)
-            return (null, 0, 0);
+            .Take(30);
 
-        return (Spelling(best.Word, _slice.Messages), best.Messages, corpus.AuthorsOf[best.Word].Count);
+        (string? Word, int Messages, int Authors) best = (null, 0, 0);
+        List<string> runnersUp = [];
+        HashSet<string> stems = [];
+        foreach (var candidate in ranked)
+        {
+            var spelling = Spelling(candidate.Word, _slice.Messages);
+            if (IsVerbForm(spelling) || !stems.Add(WrappedText.Stem(candidate.Word)))
+                continue;
+
+            if (best.Word is null)
+                best = (spelling, candidate.Messages, corpus.AuthorsOf[candidate.Word].Count);
+            else
+                runnersUp.Add(spelling);
+
+            if (runnersUp.Count == 2)
+                break;
+        }
+
+        return (best.Word, best.Messages, best.Authors, runnersUp);
     }
 
     // One word per month: what that month had more of than the rest of the year.
@@ -830,7 +871,7 @@ internal sealed class WrappedTextStats
         foreach (var month in _slice.Messages.GroupBy(m => m.Local.Month))
         {
             var messages = month.ToList();
-            if (messages.Count < 60)
+            if (messages.Count < 40)
                 continue;
 
             var own = WrappedCorpus.Build(messages);
@@ -839,7 +880,7 @@ internal sealed class WrappedTextStats
                 continue;
 
             candidates.AddRange(own.Words
-                .Where(w => w.Value >= 4 && own.AuthorsOf[w.Key].Count >= 2 && Showable(w.Key))
+                .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && Topical(w.Key))
                 .Select(w => (
                     month.Key,
                     w.Key,
@@ -850,10 +891,15 @@ internal sealed class WrappedTextStats
         HashSet<string> taken = [];
         foreach (var (month, word, _) in candidates.OrderByDescending(c => c.Z).ThenBy(c => c.Word, StringComparer.Ordinal))
         {
-            if (words[month - 1] is not null || !taken.Add(WrappedText.Stem(word)))
+            if (words[month - 1] is not null || taken.Contains(WrappedText.Stem(word)))
                 continue;
 
-            words[month - 1] = Spelling(word, _slice.Messages.Where(m => m.Local.Month == month));
+            var spelling = Spelling(word, _slice.Messages.Where(m => m.Local.Month == month));
+            if (IsVerbForm(spelling))
+                continue;
+
+            taken.Add(WrappedText.Stem(word));
+            words[month - 1] = spelling;
         }
 
         return [.. words];
@@ -868,14 +914,17 @@ internal sealed class WrappedTextStats
         if (own.Total < 50 || otherTotal < 300)
             return [];
 
+        // "godziny" and "godzinę" are one word of the night, not two.
+        HashSet<string> stems = [];
         return [.. own.Words
-            .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && corpus.Words.ContainsKey(w.Key) && Showable(w.Key))
+            .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && corpus.Words.ContainsKey(w.Key) && Topical(w.Key))
             .Select(w => (
                 Word: w.Key,
                 Z: WrappedCorpus.LogOdds(w.Value, own.Total, corpus.Words[w.Key] - w.Value, otherTotal, corpus.Words[w.Key], corpus.Total)))
             .Where(w => w.Z >= Significant)
             .OrderByDescending(w => w.Z)
             .ThenBy(w => w.Word, StringComparer.Ordinal)
+            .Where(w => stems.Add(WrappedText.Stem(w.Word)))
             .Take(take)
             .Select(w => Spelling(w.Word, messages))];
     }

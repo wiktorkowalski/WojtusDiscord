@@ -15,22 +15,49 @@ internal sealed partial class WrappedActivityStats
     // minutes a song, a size to picture and nothing more exact.
     private const double TrackSeconds = 210;
 
-    // Launchers and overlays report themselves as games; nobody "plays" them.
+    // Launchers, overlays, tools and statuses of game servers report themselves as games; nobody
+    // "plays" them.
     private static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
     {
         "CurseForge", "Modrinth", "Modrinth App", "Steam", "Epic Games Launcher", "Battle.net", "Medal", "Overwolf",
         "Wallpaper Engine", "Rockstar Games Launcher", "EA", "EA app", "Ubisoft Connect", "GOG Galaxy", "Riot Client",
-        "Minecraft Launcher", "Xbox", "Custom Status", "Spotify", "Offline", "rythm.fm",
+        "Minecraft Launcher", "Xbox", "Custom Status", "Spotify", "Offline", "rythm.fm", "Lossless Scaling", "3DMark",
+        "yuzu", "Legacy 15", "Towns and Kingdoms EU",
     };
 
-    // Minecraft under another name: its third-party clients, and a launcher profile somebody
-    // named themselves ("Ogulniega Minecraft"). The spin-offs are games of their own.
+    // Minecraft under another name: its third-party clients and mods, the modpacks a launcher
+    // reports by their own name, and a launcher profile somebody named themselves ("Ogulniega
+    // Minecraft"). The spin-offs are games of their own.
     private static readonly HashSet<string> MinecraftClients = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Feather", "Feather Client", "Lunar Client", "Badlion Client", "LabyMod",
+        "Feather", "Feather Client", "Lunar Client", "Badlion Client", "LabyMod", "Essential Mod", "RLCraft",
+        "GregTech : New Horizons", "GregTech: New Horizons", "Society - Sunlit Valley", "Society: Sunlit Valley",
     };
 
     private static readonly string[] MinecraftSpinOffs = ["Dungeons", "Legends", "Story Mode", "Earth", "Education"];
+
+    // One game under two names that share no words; by key (Key).
+    private static readonly Dictionary<string, string> SameGame = new()
+    {
+        ["legends of idleon mmo"] = "idleon",
+        ["tmodloader"] = "terraria",
+    };
+
+    private static readonly Dictionary<string, string> RomanNumerals = new()
+    {
+        ["ii"] = "2",
+        ["iii"] = "3",
+        ["iv"] = "4",
+        ["v"] = "5",
+        ["vi"] = "6",
+        ["vii"] = "7",
+        ["viii"] = "8",
+        ["ix"] = "9",
+        ["x"] = "10",
+    };
+
+    private static readonly HashSet<string> EditionKinds =
+        ["enhanced", "definitive", "special", "complete", "deluxe", "ultimate", "anniversary", "gold", "legendary"];
 
     private readonly WrappedSlice _slice;
     private readonly Lazy<List<Play>> _plays;
@@ -54,30 +81,67 @@ internal sealed partial class WrappedActivityStats
             .ToDictionary(l => l.Key, l => l.Seconds));
     }
 
+    // Not a status line ("/help | carl.gg"), a queue counter, or an editor's "file — project".
     private static bool IsGame(ActivitySession session) =>
         session.Type == PresenceTimeline.Playing
         && !NotGames.Contains(Clean(session.Name))
         && !session.Name.Contains(" | ", StringComparison.Ordinal)
+        && !session.Name.Contains(" — ", StringComparison.Ordinal)
         && !Counter().IsMatch(session.Name);
 
-    // "Rocket League" and "Rocket League with Medal" are one game, and so is Minecraft in a client.
-    private static string Clean(string name)
+    // The title without what a client or an overlay adds to it: "Rocket League with Medal",
+    // "Baldur's Gate 3 (2560x1440) - (Vulkan)", "osu!(lazer)", "AION 2 Playtest", "HELLDIVERS™ 2".
+    // And Minecraft is Minecraft in any client or modpack.
+    internal static string Clean(string name)
     {
-        var clean = MedalSuffix().Replace(name, string.Empty).Trim();
+        var clean = Trademark().Replace(name, string.Empty);
+        clean = Spaces().Replace(Bracketed().Replace(clean, " "), " ").Trim();
+        while (true)
+        {
+            var shorter = Addition().Replace(clean, string.Empty).TrimEnd(' ', '-', '–');
+            if (shorter == clean)
+                break;
+
+            clean = shorter;
+        }
+
+        if (clean.Length == 0)
+            return name.Trim();
+
         var minecraft = MinecraftClients.Contains(clean)
+            || Modpack().IsMatch(clean)
             || (clean.Contains("minecraft", StringComparison.OrdinalIgnoreCase)
                 && !NotGames.Contains(clean)
                 && !MinecraftSpinOffs.Any(s => clean.Contains(s, StringComparison.OrdinalIgnoreCase)));
         return minecraft ? "Minecraft" : clean;
     }
 
-    // The words of the title, lowercase: "ROBLOX" and "Roblox", "Skyrim - Special Edition" and
-    // "Skyrim Special Edition" are one game.
-    private static string Key(string name)
+    // What makes two spellings one game: the words of the title, lowercase, numbers as digits and
+    // no edition. "ROBLOX" and "Roblox", "Baldur's Gate III" and "Baldur's Gate 3", "Grand Theft
+    // Auto V Legacy" and "... Enhanced", "Skyrim - Special Edition" and "Skyrim Special Edition".
+    internal static string Key(string name)
     {
         var clean = Clean(name).ToLowerInvariant();
-        var words = string.Join(' ', TitleWord().Matches(clean).Select(m => m.Value));
-        return words.Length == 0 ? clean : words;
+        var words = TitleWord().Matches(clean).Select(m => RomanNumerals.GetValueOrDefault(m.Value, m.Value)).ToList();
+        if (words.Count == 0)
+            return clean;
+
+        if (words.Count > 2 && words[^1] == "edition")
+        {
+            words.RemoveAt(words.Count - 1);
+            if (words.Count > 4 && words[^4..] is ["game", "of", "the", "year"])
+                words.RemoveRange(words.Count - 4, 4);
+            else if (words.Count > 1 && EditionKinds.Contains(words[^1]))
+                words.RemoveAt(words.Count - 1);
+        }
+
+        // "… V Legacy", "… V Enhanced", "… GOTY Enhanced": an edition named after the number.
+        while (words.Count > 1
+            && (words[^1] == "goty" || (words[^1] is "legacy" or "enhanced" && (char.IsDigit(words[^2][0]) || words[^2] == "goty"))))
+            words.RemoveAt(words.Count - 1);
+
+        var key = string.Join(' ', words);
+        return SameGame.GetValueOrDefault(key, key);
     }
 
     private List<Play> Plays()
@@ -366,8 +430,20 @@ internal sealed partial class WrappedActivityStats
         return together;
     }
 
-    [GeneratedRegex(@"\s+with Medal$", RegexOptions.IgnoreCase)]
-    private static partial Regex MedalSuffix();
+    [GeneratedRegex(@"\s+(?:with Medal|Demo|Playtest)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Addition();
+
+    [GeneratedRegex(@"\([^()]*\)")]
+    private static partial Regex Bracketed();
+
+    [GeneratedRegex(@"\s{2,}")]
+    private static partial Regex Spaces();
+
+    [GeneratedRegex("[™®©]")]
+    private static partial Regex Trademark();
+
+    [GeneratedRegex(@"^(?:All The Mods|StoneBlock|SkyFactory)\s*\d*$", RegexOptions.IgnoreCase)]
+    private static partial Regex Modpack();
 
     // "Playing 3/10": a queue counter some bot or client puts in the name.
     [GeneratedRegex(@"\d+\s*/\s*\d+")]

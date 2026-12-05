@@ -249,9 +249,11 @@ internal sealed class WrappedSocialStats
             if (!reactions.Any() || !_slice.Quotable(message) || WrappedText.IsSensitive(message.Text.Folded))
                 continue;
 
-            // A ping of the whole server collects reactions for being a ping. And a slide has to
-            // have something to show: words, or an indexed image.
+            // A ping of the whole server or of a role collects reactions for being a ping, and
+            // often as votes ("thumbs up who plays tonight"). And a slide has to have something to
+            // show: words, or an indexed image.
             if (message.Content.Contains("@everyone", StringComparison.Ordinal) || message.Content.Contains("@here", StringComparison.Ordinal)
+                || message.Content.Contains("<@&", StringComparison.Ordinal)
                 || (message.Text.Plain.Length == 0 && !_data.MemeByMessageId.ContainsKey(message.Id)))
                 continue;
 

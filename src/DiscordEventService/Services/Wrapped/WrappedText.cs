@@ -288,9 +288,10 @@ internal static partial class WrappedText
     [GeneratedRegex(@"<(?:@[!&]?|#)\d+>|<t:\d+(?::\w)?>|@everyone|@here")]
     private static partial Regex Mention();
 
-    // The prefixes bots listen to, right before a letter: "!play", ".help", "-skip", ";;queue",
-    // "m!rank". Not "*" (it starts a correction of a typo), and not ";" or "=" alone (";D", "=P").
-    [GeneratedRegex(@"^\s*(?:[!.$\-/?+]|;;|[a-z]{1,2}!)\p{L}")]
+    // The prefixes bots listen to, right before a letter: "!play", "!!!skip" (Rythm on this
+    // server), ".help", "-skip", ";;queue", "m!rank". Not "*" (it starts a correction of a typo),
+    // and not ";" or "=" alone (";D", "=P").
+    [GeneratedRegex(@"^\s*(?:!{1,3}|[.$\-/?+]|;;|[a-z]{1,2}!)\p{L}")]
     private static partial Regex Command();
 
     // What music bots take without a prefix: "play <something>", or one of their words alone.

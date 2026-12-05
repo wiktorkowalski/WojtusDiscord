@@ -147,7 +147,8 @@ internal static class PresenceTimeline
             {
                 if (element.ValueKind != JsonValueKind.Object
                     || !element.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
-                    || !element.TryGetProperty("type", out var type) || !type.TryGetInt32(out var typeValue))
+                    || !element.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.Number
+                    || !type.TryGetInt32(out var typeValue))
                     continue;
 
                 if (typeValue is Playing or Streaming or Listening && name.GetString() is { Length: > 0 } value)
