@@ -285,7 +285,7 @@ internal sealed class WrappedAwards
             new("nocnazmiana", "Nocna Zmiana", "🌙", 1, false, p => p.Voice is { NightHours: >= 10 } voice
                 ? new(voice.NightHours, $"{Hours(voice.NightHours)} na głosowym między północą a piątą rano.") : null),
             new("biblioteka", "Biblioteka Gier", "🕹️", 1, false, p => p.Games >= 8
-                ? new(p.Games, $"{Count(p.Games, "gra", "gry", "gier")} w ciągu roku. Kupka wstydu rośnie.") : null),
+                ? new(p.Games, $"{Count(p.Games, "gra", "gry", "gier")} na koncie. Kupka wstydu rośnie.") : null),
             new("recykling", "Recykling", "♻️", 1, false, p => p.Reposts >= 5
                 ? new(p.Reposts, $"{Count(p.Reposts, "mem, który", "memy, które", "memów, które")} serwer już kiedyś widział. Klasyka się nie starzeje.") : null),
             new("korekta", "Wieczna Korekta", "✏️", 1, false, p => p.Quirks.Edits >= 20
