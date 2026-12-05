@@ -51,6 +51,10 @@ internal static partial class WrappedText
     // The laugh emoji a message or a reaction can carry.
     public static readonly HashSet<string> LaughEmoji = ["😂", "🤣", "💀", "😆", "😹", "☠️"];
 
+    // The same emoji by the names Discord gives them between colons.
+    private static readonly HashSet<string> LaughShortcodes =
+        new(["joy", "rofl", "skull", "laughing", "satisfied", "joy_cat", "skull_crossbones"], StringComparer.OrdinalIgnoreCase);
+
     public static bool IsLaughEmoteName(string name) => LaughEmoteName().IsMatch(name);
 
     // A command to some bot ("!play", "-skip", "m!rank", a bare "skip"): typed at a machine, not
@@ -82,6 +86,19 @@ internal static partial class WrappedText
             customEmotes++;
             if (IsLaughEmoteName(match.Groups[1].Value))
                 laugh |= LaughFamily.Emoji;
+            return " ";
+        });
+
+        // ":joy:" typed out (Discord left it as text, or the emote was not this server's): an
+        // emote all the same, and its name is nobody's word.
+        text = Shortcode().Replace(text, match =>
+        {
+            foreach (Capture name in match.Groups[1].Captures)
+            {
+                if (LaughShortcodes.Contains(name.Value) || IsLaughEmoteName(name.Value))
+                    laugh |= LaughFamily.Emoji;
+            }
+
             return " ";
         });
 
@@ -265,7 +282,14 @@ internal static partial class WrappedText
             + "other some such only own same so than too very can will just don should now im ive dont doesnt didnt "
             + "isnt arent wasnt cant wont youre thats theres lets gonna wanna gotta yeah yep nope okay like get got "
             + "one two also even still much many really well back out up down over under again into after before "
-            + "amp nbsp http https www com pl gif png jpg").Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            + "amp nbsp http https www com pl gif png jpg "
+            // Function words the first list missed, and the usual ways of gluing or misspelling them.
+            + "zamiast oprocz procz wsrod wobec poprzez wzgledem odnosnie oba obie obaj oboje obu obydwa obydwie "
+            + "takiego takiej takim takich takimi takiemu tamten tamta tamto tamtego tamtej tamtych tamtym kogos komus "
+            + "czegos czemus czyms jakiegos jakiejs jakims kazdego kazdej kazdym kazdemu swoj swoja swojego swojej swoim "
+            + "swoich swoimi moich moimi mojego mojej twojego twojej siebie coz otoz zreszta jusz wogole napewno narazie "
+            + "poprostu wkoncu wsumie odrazu przynajmniej conajmniej bynajmniej niezbyt zbyt nieco wrecz niemal ledwo "
+            + "ledwie wlasciwie").Split(' ', StringSplitOptions.RemoveEmptyEntries),
     ];
 
     [GeneratedRegex(@"```[\s\S]*?```")]
@@ -289,10 +313,17 @@ internal static partial class WrappedText
     [GeneratedRegex(@"<(?:@[!&]?|#)\d+>|<t:\d+(?::\w)?>|@everyone|@here")]
     private static partial Regex Mention();
 
+    // One name between colons or several in a row (":joy::joy:"), glued to a word or not. A name
+    // has a letter in it, so the middle of "10:30:45" is not one.
+    [GeneratedRegex(@"(?<!:)(?::(?=[0-9_+\-]*[A-Za-z])([A-Za-z0-9_+\-]{2,32}):)+(?!:)")]
+    private static partial Regex Shortcode();
+
     // The prefixes bots listen to, right before a letter: "!play", "!!!skip" (Rythm on this
     // server), ".help", "-skip", ";;queue", "m!rank". Not "*" (it starts a correction of a typo),
-    // and not ";" or "=" alone (";D", "=P").
-    [GeneratedRegex(@"^\s*(?:!{1,3}|[.$\-/?+]|;;|[a-z]{1,2}!)\p{L}")]
+    // and not ";" or "=" alone (";D", "=P"). And a short name with a colon glued to the command,
+    // "gd:stats": lowercase on both sides, so "ok:D" and "PS: jutro" stay what they are, and no
+    // second colon behind it, so "xd:joy:" stays a laugh with an emote.
+    [GeneratedRegex(@"^\s*(?:(?:!{1,3}|[.$\-/?+]|;;|[a-z]{1,2}!)\p{L}|[a-z]{1,3}:(?![\w+\-]*:)[a-z]{2})")]
     private static partial Regex Command();
 
     // What music bots take without a prefix: "play <something>", or one of their words alone.

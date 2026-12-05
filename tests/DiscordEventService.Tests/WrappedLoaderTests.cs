@@ -121,6 +121,41 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         Assert.Null(reaction.Emote.Id);
     }
 
+    // A webhook posts for a machine, and Discord does not always flag its author as a bot: the
+    // four zeros of its discriminator give it away. A deleted account has them too and stays a person.
+    [Fact]
+    public async Task Load_AWebhookAuthorAndASystemUser_AreBots_AndADeletedAccountIsNot()
+    {
+        const ulong Hook = 21;
+        const ulong Gone = 22;
+        const ulong Official = 23;
+        const ulong Legacy = 24;
+        await AddUserAsync(Hook, "Bot w budowie", discriminator: "0000");
+        await AddUserAsync(Gone, "Deleted User 0f0dc4c2", discriminator: "0000");
+        await AddUserAsync(Official, "Discord", discriminator: "0", isSystem: true);
+        await AddUserAsync(Legacy, "cyd", discriminator: "0042");
+        AddMessage(2001, Hook, General, 20, "**Pong!** 42 ms");
+        AddMessage(2002, Bob, General, 21, "działa, dzięki", replyTo: 2001);
+        AddMessage(2003, Gone, General, 22, "byłem tu kiedyś");
+        AddMessage(2004, Official, General, 23, "Wiadomość systemowa");
+        AddMessage(2005, Legacy, General, 24, "stare konto, zwykły człowiek");
+        await _db.SaveChangesAsync();
+
+        var data = await NewLoader(NewContext()).LoadAsync(DateTime.UtcNow, CancellationToken.None);
+
+        Assert.NotNull(data);
+        Assert.True(data.Users[Hook].IsBot);
+        Assert.True(data.Users[Official].IsBot);
+        Assert.False(data.Users[Legacy].IsBot);
+        Assert.False(data.Users[Gone].IsBot);
+        Assert.True(data.Users[Gone].IsDeleted);
+
+        Assert.DoesNotContain(data.Messages, m => m.Id is 2001 or 2004);
+        Assert.True(data.Messages.Single(m => m.Id == 2002).ToBot);
+        Assert.False(data.Messages.Single(m => m.Id == 2003).ToBot);
+        Assert.False(data.Messages.Single(m => m.Id == 2005).ToBot);
+    }
+
     [Fact]
     public async Task Load_WithoutAGuild_IsNull()
     {
@@ -192,9 +227,10 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         return Options.Create(options);
     }
 
-    private async Task AddUserAsync(ulong discordId, string username, bool isBot = false, string? nickname = null)
+    private async Task AddUserAsync(
+        ulong discordId, string username, bool isBot = false, string? nickname = null, string? discriminator = "0", bool isSystem = false)
     {
-        var user = new UserEntity { DiscordId = discordId, Username = username, IsBot = isBot };
+        var user = new UserEntity { DiscordId = discordId, Username = username, IsBot = isBot, Discriminator = discriminator, IsSystem = isSystem };
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
         _users[discordId] = user.Id;

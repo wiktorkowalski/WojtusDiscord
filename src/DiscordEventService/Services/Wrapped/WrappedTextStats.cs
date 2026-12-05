@@ -14,6 +14,9 @@ internal sealed class WrappedTextStats
     // One-sided 5%: the bar for a year that the two-sided one leaves without a single word.
     private const double Leaning = 1.645;
 
+    // The most of a month's word one person may have said.
+    private const double MonthWordShare = 0.8;
+
     private static readonly TimeSpan RunBreak = TimeSpan.FromSeconds(120);
 
     private static readonly string[] TraitNames = ["endDot", "ellipsis", "capsLock", "stretch", "noPunctuation", "exclamation"];
@@ -61,14 +64,61 @@ internal sealed class WrappedTextStats
         + "monika natalia julia zuzia asia gosia agata ewa paulina karolina weronika wiktoria iza justyna dominika sylwia "
         + "klaudia patrycja martyna").Split(' ');
 
-    // How the usual spelling of a verb form ends and of next to nothing else: an infinitive, the
-    // past tense of "I", "you" and "we", of the "-ąć" verbs ("wziął", "zaczęli") and of the "-ić"
-    // and "-yć" ones ("zrobił", "skończyło"), those from the length where "pył" and "tył" are over.
+    // Short names that do not start like the name they come from ("mati", "wera"), in the forms
+    // people type. Whole words only: as a stem "mat" would take "matka" and "matma" with it.
+    private static readonly HashSet<string> Diminutives = BuildDiminutives(
+        "mati pati domi wera werka weronka zuza zuzka ewka ewcia aska goska olka olcia anka madzia natka julka izka sylwka "
+        + "patka krzys krzychu grzes stas michas bartus bartas tomus adas macius szymek wojtas olus antos franus norbi "
+        + "kubus kubas");
+
+    // What a name ends with in its cases: "kuby", "kubie", "wiktorowi", "wiktorze", "magdzie",
+    // "tomkiem", "matiego".
+    private static readonly HashSet<string> NameEndings =
+        [.. "a e i o u y ia ie iu ze zie em iem om owi iowi ow ami ach ego emu".Split(' ')];
+
+    // How the usual spelling of a verb form ends and of next to nothing else: the past tense of
+    // "I", "you" and "we", of the "-ąć" verbs ("wziął", "zaczęli") and of the "-ić" and "-yć"
+    // ones ("zrobił", "skończyło"), those from the length where "pył" and "tył" are over.
     private static readonly (string Ending, int MinLength)[] VerbEndings =
     [
-        ("ć", 0), ("łem", 0), ("łam", 0), ("łeś", 0), ("łaś", 0), ("liśmy", 0), ("łyśmy", 0),
+        ("łem", 0), ("łam", 0), ("łeś", 0), ("łaś", 0), ("liśmy", 0), ("łyśmy", 0),
         ("ął", 0), ("ęła", 0), ("ęło", 0), ("ęli", 0), ("ęły", 0),
         ("ił", 5), ("ył", 5), ("iło", 6), ("yło", 6),
+    ];
+
+    // An infinitive ends in "ć". So do these, and every "-ość": things, not doings.
+    private static readonly HashSet<string> NounsInC =
+    [
+        .. ("pamięć sieć część treść postać chęć płeć powieść opowieść wieść garść pięść śmieć zięć kapeć łokieć paznokieć "
+            + "nić maść napaść przepaść zapaść korzyść nienawiść boleść dobroć wilgoć ćwierć pięć sześć dziewięć dziesięć")
+            .Split(' '),
+    ];
+
+    // The short and the irregular forms of the commonest verbs, which no rule below reaches:
+    // "dali" is too short to leave a stem, "gram" would take "spam" with it, "poszło" has no
+    // "poszć" next to it.
+    private static readonly HashSet<string> CommonVerbForms =
+    [
+        .. ("zna znam znasz znamy znacie znaja znal znala znali gram grasz gramy gracie graja dali dala dalo daly dam dasz "
+            + "damy dadza leci lece lecisz leca lecimy widzi widza ida idziecie jem jesz jedza jadl jadla jedli pije pijesz "
+            + "pija pil pila pili spi spie spisz spia spal spala spali bierze biore bierzesz biora bral brala brali jedzie "
+            + "jade jedziesz jada stoi stoje stoja lezy leze leza boli trwa zyje zyja zyl zyla umie umiem umiesz woli wole "
+            + "wolisz lubi lubie lubisz lubia czuje czujesz pisze piszesz pisza mowia gada gadam gadasz siedzi siedze siedzisz "
+            + "siedza czeka czekam czekasz szuka szukam kupi kupie kupisz mogl mogla mogli moglem moglam szedl szla szlo szli "
+            + "poszedl poszla poszlo poszli przyszedl przyszla przyszlo przyszli wyszedl wyszla wyszlo wyszli doszedl doszla "
+            + "doszlo doszli wszedl weszla weszlo weszli przeszedl przeszla przeszlo przeszli zaszlo zeszlo odszedl odeszla")
+            .Split(' '),
+    ];
+
+    // The endings a noun takes in its cases, the longest first, and what stands there in the form
+    // a dictionary lists: "minecrafta" -> "minecraft", "serwerze" -> "serwer", "siatkówce" ->
+    // "siatkówka", "robocie" -> "robot" or "robota", whichever the server says more. Only the
+    // turns that cannot land on another case: "gry" and "pracy" stay.
+    private static readonly (string Ending, string[] Instead)[] CaseEndings =
+    [
+        ("ami", [""]), ("ach", [""]), ("dzie", ["d", "da"]), ("owi", [""]), ("iem", [""]), ("rze", ["r", "ra"]),
+        ("cie", ["t", "ta"]), ("ce", ["ka"]), ("dze", ["ga"]), ("em", [""]), ("ow", [""]), ("ie", [""]), ("a", [""]),
+        ("u", [""]), ("y", [""]), ("i", [""]), ("ę", ["a"]),
     ];
 
     // The past tense as people type it, with "ł" or without, the longest ending first.
@@ -94,15 +144,43 @@ internal sealed class WrappedTextStats
             + "koniec poczatek chwile chwila chwili moment momencie tydzien tygodnia tygodniu miesiac miesiaca rok lata "
             + "godzine godziny godzin minut minuty fakt faktycznie sens sensie racja racje pytanie ilosc liczba ciekawe "
             + "samo same sami chetnie chetny chetna chetni chetnych uwaga szalu najbardziej najlepiej najgorzej najwiecej "
-            + "najmniej najczesciej")
-            .Split(' '),
+            + "najmniej najczesciej "
+            // Fillers that were winning a month: what is said about anything.
+            + "prawda prawde prawdy koncu konca koncem rade poprzedni poprzednia poprzednie poprzedniego poprzedniej poprzednio "
+            + "nastepny nastepna nastepne nastepnego nastepnej nastepnym kolejny kolejna kolejne kolejnego kolejnej ostatni "
+            + "ostatnia ostatnie ostatniego ostatniej ostatnim miejsce miejsca miejscu problem problemu problemy problemow "
+            + "problemem przyklad przykladowo rodzaj rodzaju powod powodu opcja opcje opcji wersja wersji wersje "
+            // When: the days and the months. A word of December is not "grudnia".
+            + "poniedzialek poniedzialku wtorek wtorku sroda srode srody czwartek czwartku piatek piatku sobota sobote soboty "
+            + "niedziela niedziele niedzieli weekend weekendu weekendzie weekendy styczen stycznia styczniu luty lutego lutym "
+            + "marzec marca marcu kwiecien kwietnia kwietniu maj maja maju czerwiec czerwca czerwcu lipiec lipca lipcu sierpien "
+            + "sierpnia sierpniu wrzesien wrzesnia wrzesniu pazdziernik pazdziernika pazdzierniku listopad listopada listopadzie "
+            + "grudzien grudnia grudniu "
+            // How: the adverbs.
+            + "podobnie strasznie zdecydowanie ostatecznie teoretycznie technicznie prawdopodobnie spokojnie powoli szczerze "
+            + "osobiscie niesamowicie okropnie potwornie cholernie absolutnie doslownie zwyczajnie naturalnie rzeczywiscie "
+            + "jedynie glownie szczegolnie zwlaszcza ponownie rownie rowno jednoczesnie niekoniecznie bezposrednio przypadkiem "
+            + "przypadkowo celowo wyjatkowo dodatkowo widocznie najwyrazniej wyraznie delikatnie konkretnie fizycznie "
+            + "psychicznie oficjalnie publicznie prywatnie automatycznie recznie domyslnie obowiazkowo ewidentnie relatywnie "
+            + "stosunkowo wzglednie minimalnie maksymalnie srednio przewaznie zazwyczaj zwykle niekiedy kiedykolwiek troszke "
+            + "troszeczke odrobine sporo mnostwo pelno znacznie bardziej strasznie natomiast przynajmniej "
+            // The same in English, and what a chat is typed with.
+            + "full sure pass play daily laugh laughs nice good great bad cool best worst new old big small man guys bro dude "
+            + "omg idk tbh imo imho btw afk brb thx pls plz sry true false maybe please thanks thank sorry hello welcome time "
+            + "day days today tomorrow yesterday week year thing things something nothing everything anyone someone everyone "
+            + "people stuff lot lots bit kind sort way fine right wrong first last next "
+            // An emote said aloud.
+            + "residentsleeper pogchamp pog poggers kappa omegalul monkas pepega sadge copium pepehands feelsbadman "
+            + "feelsgoodman biblethump notlikethis kekl monkaw catjam")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries),
     ];
 
     private readonly WrappedSlice _slice;
     private readonly WrappedDataset _data;
     private readonly Lazy<WrappedCorpus> _corpus;
     private readonly Lazy<HashSet<string>> _common;
-    private readonly Lazy<List<string>> _nameStems;
+    private readonly Lazy<NameForms> _names;
+    private readonly Lazy<TypedHistory> _typed;
     private readonly Lazy<Dictionary<ulong, StyleTally>> _styles;
     private readonly Lazy<Dictionary<ulong, SwearTally>> _swears;
     private readonly Lazy<OgonkiTally> _ogonki;
@@ -113,7 +191,8 @@ internal sealed class WrappedTextStats
         _data = slice.Data;
         _corpus = new(() => slice.Period.IsAllTime ? _data.Corpus : WrappedCorpus.Build(slice.Messages));
         _common = new(() => _data.Corpus.CommonWords());
-        _nameStems = new(NameStems);
+        _names = new(Names);
+        _typed = new(TypedForms);
         _styles = new(Styles);
         _swears = new(() => Swears(slice.Messages));
         _ogonki = new(() => Ogonki(slice.Messages));
@@ -226,18 +305,21 @@ internal sealed class WrappedTextStats
         && !IsName(word);
 
     // "znać", "dostał", "dajcie", "chodzi": how people talk, not what about. The endings with a
-    // Polish letter are told by the usual spelling, so "problem" and "golem" are no verbs. The
-    // rest would take "finał", "kanał" and "świecie" with them, so there an ending counts only
-    // when the server has used another form of the same verb too: "dostal" next to "dostac",
-    // "robicie" next to "robi", "chodzi" next to "chodzic".
+    // Polish letter are told by the spelling, this one's or anybody's in the whole history
+    // ("znac" is "znać" typed in a hurry), so "problem" and "golem" are no verbs. The rest would
+    // take "finał", "kanał" and "świecie" with them, so there an ending counts only when the
+    // server has used another form of the same verb too: "dostal" next to "dostac", "robicie"
+    // next to "robi", "zmienia" next to "zmieniam".
     private bool IsVerbForm(string folded, string spelling)
     {
-        if (VerbEndings.Any(e => spelling.Length >= e.MinLength && spelling.EndsWith(e.Ending, StringComparison.Ordinal)))
+        if (CommonVerbForms.Contains(folded) || EndsLikeAVerb(spelling) || _typed.Value.Verbs.Contains(folded))
             return true;
 
         // Nothing but a past tense ends like "widzieliście", whatever the verb does to its stem
         // ("wziąć" -> "wzięliście"). Nothing but a list: "na playliście" next to "playlista".
         var known = _data.Corpus.Words;
+        bool Knows(string word) => known.ContainsKey(word);
+        bool TypedAsPast(string word) => _typed.Value.Pasts.Contains(word);
         foreach (var ending in PluralPastEndings)
         {
             if (folded.Length - ending.Length >= 2 && folded.EndsWith(ending, StringComparison.Ordinal))
@@ -260,10 +342,79 @@ internal sealed class WrappedTextStats
             if (ending == "l" && spelling.EndsWith('ł')
                 && (known.ContainsKey(stem + "li") || known.ContainsKey(stem + "lo") || (softened is not null && known.ContainsKey(softened + "li"))))
                 return true;
+
+            // "wygrał", "wygrała", "wygrało" next to "wygra" or "wygram". The "ł" has to be typed
+            // ("metal" next to "meta" is no verb), and what is left has to end the way the stem
+            // of a verb does: "światło" leaves "świat".
+            if (spelling.Length >= ending.Length && spelling[^ending.Length] == 'ł' && stem[^1] is 'a' or 'e' or 'i' or 'y' or 'u'
+                && (Knows(stem) || Knows(stem + "m") || Knows(stem + "sz")))
+                return true;
+        }
+
+        if (folded.Length < 4)
+            return false;
+
+        var last = folded[^1];
+
+        // "zmienia", "wygra", "czeka" next to "zmieniam", "zmieniasz", "zmieniać" or "zmieniają".
+        // A thing that ends in "a" has no such family: "kawa", "praca", "meta". Three letters are
+        // left alone: "gra" is a thing first.
+        if (last == 'a' && !spelling.EndsWith('ą')
+            && (Knows(folded + "m") || Knows(folded + "sz") || Knows(folded + "c") || Knows(folded + "ja") || Knows(folded + "my")))
+            return true;
+
+        // "robi", "leci", "liczy" next to "robisz", "robić", "lecieć", or next to "robił" and
+        // "leciał" where somebody typed the "ł" ("sery" next to "serial" is cheese).
+        if (last is 'i' or 'y')
+        {
+            var bare = folded[..^1];
+            if (Knows(folded + "sz") || Knows(folded + "c") || Knows(folded + "ec") || Knows(bare + "ec") || Knows(bare + "ieli")
+                || TypedAsPast(folded + "l") || TypedAsPast(folded + "la") || TypedAsPast(bare + "ial") || TypedAsPast(bare + "iala"))
+                return true;
+        }
+
+        // "grają", "zmieniają" next to "grasz" or "gram"; "robią", "widzą", "piszą" next to
+        // "robisz", "widzisz", "piszesz". Told by the "ą": "nocą" and "pracą" have no such family.
+        if (spelling.EndsWith('ą'))
+        {
+            if (spelling.EndsWith("ją", StringComparison.Ordinal))
+            {
+                var third = folded[..^2];
+                if (third.Length >= 2 && (Knows(third + "sz") || Knows(third + "m") || Knows(third + "c") || Knows(third + "my")))
+                    return true;
+            }
+            else
+            {
+                var stem = folded[..^1];
+                if (stem.Length >= 3
+                    && (Knows(stem + "isz") || Knows(stem + "ysz") || Knows(stem + "esz") || Knows(stem + "ic") || Knows(stem + "yc")
+                        || Knows(stem + "iec") || (stem[^1] == 'i' && (Knows(stem + "sz") || Knows(stem + "c")))))
+                    return true;
+            }
         }
 
         if (folded.Length < 5)
             return false;
+
+        // "rozumiem" next to "rozumiesz" or "rozumieć". "meczem" next to "mecze" is a thing.
+        if (folded.EndsWith("em", StringComparison.Ordinal) && (Knows(folded[..^2] + "esz") || Knows(folded[..^2] + "ec") || Knows(folded[..^2] + "eja")))
+            return true;
+
+        // "robisz" next to "robi", "grasz" next to "gra".
+        if (folded.EndsWith("sz", StringComparison.Ordinal) && folded[^3] is 'a' or 'e' or 'i' or 'y' && Knows(folded[..^2]))
+            return true;
+
+        // "czekaj", "dawaj" next to "czeka", "dawać" or "dawajcie". "zwyczaj" and "tramwaj" have nobody.
+        if (folded.EndsWith("aj", StringComparison.Ordinal) && (Knows(folded[..^1]) || Knows(folded[..^1] + "c") || Knows(folded + "cie")))
+            return true;
+
+        // "pracuje", "pracuję", "pracują" next to "pracować", "pracujesz" or "pracował".
+        if (folded.Length >= 6 && (folded.EndsWith("uje", StringComparison.Ordinal) || (folded.EndsWith("uja", StringComparison.Ordinal) && spelling.EndsWith('ą'))))
+        {
+            var stem = folded[..^3];
+            if (Knows(stem + "owac") || Knows(stem + "ujesz") || Knows(stem + "ujemy") || Knows(stem + "owal") || Knows(stem + "owala") || Knows(stem + "owali"))
+                return true;
+        }
 
         // "słuchajcie": nothing but an imperative ends this way. "robicie" -> "robi": the plain "cie"
         // is also "świecie" and "zdjęcie", so it takes the verb it would come from.
@@ -289,7 +440,6 @@ internal sealed class WrappedTextStats
             return true;
 
         // An infinitive typed without "ć": "robic" next to "robil".
-        var last = folded[^1];
         if (last == 'c' && (known.ContainsKey(folded[..^1] + "l") || known.ContainsKey(folded[..^1] + "la") || known.ContainsKey(folded[..^1] + "lem")))
             return true;
 
@@ -298,19 +448,137 @@ internal sealed class WrappedTextStats
             && (known.ContainsKey(folded + "c") || known.ContainsKey(folded + "ec") || known.ContainsKey(folded[..^1] + "ec"));
     }
 
+    // The endings with a Polish letter in them, which next to nothing but a verb has. "ć" is
+    // also how "pamięć", "sieć" and every "-ość" end.
+    private static bool EndsLikeAVerb(string spelling) =>
+        spelling.EndsWith('ć')
+            ? !spelling.EndsWith("ość", StringComparison.Ordinal) && !NounsInC.Contains(spelling)
+            : VerbEndings.Any(e => spelling.Length >= e.MinLength && spelling.EndsWith(e.Ending, StringComparison.Ordinal));
+
+    // What the whole history gives away about a folded word: Verbs holds the ones somebody typed
+    // with a verb's ending ("znać", so "znac" is one too), Pasts the ones typed with the "ł" of
+    // a past tense ("robił", "leciała"), Spellings how each is typed most often.
+    private TypedHistory TypedForms()
+    {
+        Dictionary<string, (string Folded, int Count)> typed = [];
+        foreach (var message in _data.Messages)
+        {
+            if (!WrappedCorpus.Counts(message))
+                continue;
+
+            var text = message.Text;
+            for (var i = 0; i < text.Tokens.Length; i++)
+                typed[text.Tokens[i]] = (text.Folded[i], typed.GetValueOrDefault(text.Tokens[i]).Count + 1);
+        }
+
+        TypedHistory history = new();
+        Dictionary<string, int> best = [];
+        foreach (var (spelling, (folded, count)) in typed.OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            if (EndsLikeAVerb(spelling))
+                history.Verbs.Add(folded);
+            if (spelling.EndsWith('ł') || spelling.EndsWith("ła", StringComparison.Ordinal))
+                history.Pasts.Add(folded);
+            if (count > best.GetValueOrDefault(folded))
+                (best[folded], history.Spellings[folded]) = (count, spelling);
+        }
+
+        return history;
+    }
+
+    // The form a dictionary lists, when the history knows it and uses it more than this one:
+    // "minecrafta" -> "minecraft", "serwerze" -> "serwer", "grę" -> "gra". A guess that is not
+    // made unless it is safe: "pracy" stays where people say "w pracy" more than "praca", and
+    // "życie" is nobody's case of anything.
+    private string BaseForm(string folded, string spelling)
+    {
+        var known = _data.Corpus.Words;
+        var own = known.GetValueOrDefault(folded);
+        foreach (var (ending, instead) in CaseEndings)
+        {
+            // The one ending told by its Polish letter: "pracę" is a case of "praca", "prace" may be the plural.
+            var cut = ending == "ę" ? (spelling.EndsWith('ę') ? 1 : 0) : folded.EndsWith(ending, StringComparison.Ordinal) ? ending.Length : 0;
+            if (cut == 0 || folded.Length - cut < 1)
+                continue;
+
+            var stem = folded[..^cut];
+            var named = instead
+                .Select(tail => stem + tail)
+                .Where(form => form.Length >= 3 && known.GetValueOrDefault(form) > own && Topical(form) && !IsFiller(form)
+                    && !IsVerbForm(form, _typed.Value.Spellings.GetValueOrDefault(form, form)))
+                .OrderByDescending(form => known[form])
+                .ThenBy(form => form, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (named is not null)
+                return named;
+        }
+
+        return folded;
+    }
+
+    // How a slide spells a word of the year or of a month: by its dictionary form where there is one.
+    private string Named(string folded, string spelling)
+    {
+        var named = BaseForm(folded, spelling);
+        return named == folded ? spelling : _typed.Value.Spellings.GetValueOrDefault(named, named);
+    }
+
     // No year is "the year of ostatnio", and none is "the year of najlepszego": the wishes and
     // the superlatives ("najlepszy", "największa") come back every month.
     private static bool IsFiller(string folded) =>
         NotTopics.Contains(folded)
         || (folded.Length >= 8 && folded.StartsWith("naj", StringComparison.Ordinal) && folded.Contains("sz", StringComparison.Ordinal));
 
-    // "kuby", "kubie", "wiktorowi": a name stem with an ending of a few letters.
-    private bool IsName(string word) =>
-        _nameStems.Value.Any(stem => word.StartsWith(stem, StringComparison.Ordinal) && word.Length - stem.Length <= (stem.Length <= 3 ? 2 : 3));
-
-    private List<string> NameStems()
+    // "kuby", "kubie", "wiktorowi": the stem of a name with one of the endings its cases give it.
+    // A long stem takes any few letters ("wiktorek"), a short one would take "anime" for Ania's and
+    // "kubek" for Kuba's. "tomka", "bartkiem": the names in "-ek" lose the "e". Or a short form
+    // that shares no stem with its name: "mati", "wery".
+    private bool IsName(string word)
     {
-        HashSet<string> stems = [];
+        if (Diminutives.Contains(word))
+            return true;
+
+        var names = _names.Value;
+        foreach (var stem in names.Stems)
+        {
+            if (word.StartsWith(stem, StringComparison.Ordinal)
+                && (stem.Length >= 5 ? word.Length - stem.Length <= 3 : word.Length == stem.Length || NameEndings.Contains(word[stem.Length..])))
+                return true;
+        }
+
+        // Never the stem alone: "ark" and "dark" are not Arek's and Darek's.
+        return names.Shortened.Any(stem => word.StartsWith(stem, StringComparison.Ordinal) && NameEndings.Contains(word[stem.Length..]));
+    }
+
+    // Each short name with the endings its cases give it: "wera", "wery", "werę"; "mati", "matiego";
+    // "szymek", "szymka".
+    private static HashSet<string> BuildDiminutives(string names)
+    {
+        HashSet<string> forms = [];
+        foreach (var name in names.Split(' '))
+        {
+            forms.Add(name);
+            var (stem, endings) = name[^1] switch
+            {
+                'a' => (name[..^1], new[] { "y", "i", "e", "o", "u" }),
+                'i' => (name, ["ego", "emu", "m"]),
+                'u' => (name[..^1], ["a", "owi", "em"]),
+                _ when name.EndsWith("ek", StringComparison.Ordinal) => (name[..^2] + "k", ["a", "u", "owi", "iem", "i"]),
+                _ => (name, ["a", "u", "owi", "em", "ia", "iu", "iowi", "iem"]),
+            };
+            foreach (var ending in endings)
+                forms.Add(stem + ending);
+        }
+
+        return forms;
+    }
+
+    private NameForms Names()
+    {
+        NameForms forms = new();
+
+        // "paweł" -> "pawła": the one first name that loses its "e" without ending in "-ek".
+        forms.Shortened.Add("pawl");
         var names = _data.Users.Values
             .SelectMany(u => new[] { u.Username, u.GlobalName, u.Nickname })
             .Where(n => !string.IsNullOrWhiteSpace(n))
@@ -322,11 +590,14 @@ internal sealed class WrappedTextStats
                 continue;
 
             // Polish cases change the last vowel ("kuba", "kuby", "kubie"), so the stem is the name without it.
-            var stem = name.Length >= 4 && "aeiouy".Contains(name[^1], StringComparison.Ordinal) ? name[..^1] : name;
-            stems.Add(stem);
+            forms.Stems.Add("aeiouy".Contains(name[^1], StringComparison.Ordinal) ? name[..^1] : name);
+
+            // "tomek" -> "tomka", "maciek" -> "maćka".
+            if (name.Length >= 4 && name.EndsWith("ek", StringComparison.Ordinal))
+                forms.Shortened.Add((name[^3] == 'i' ? name[..^3] : name[..^2]) + "k");
         }
 
-        return [.. stems];
+        return forms;
     }
 
     private static Dictionary<string, WordUse> Uses(IReadOnlyList<WrappedMessage> messages, HashSet<string> words)
@@ -956,10 +1227,30 @@ internal sealed class WrappedTextStats
             if (IsVerbForm(candidate.Word, spelling) || !stems.Add(WrappedText.Stem(candidate.Word)))
                 continue;
 
+            // "minecrafta" won the year: the slide says "minecraft", and counts the two together.
+            // Together they still have to be this year's: one case of a word said every year is no topic.
+            var named = BaseForm(candidate.Word, spelling);
+            if (named != candidate.Word)
+            {
+                var together = candidate.Messages + corpus.Words.GetValueOrDefault(named);
+                var ever = all.Words[candidate.Word] + all.Words[named];
+                if (WrappedCorpus.LogOdds(together, corpus.Total, ever - together, otherTotal, ever, all.Total) < Significant
+                    || (!stems.Add(WrappedText.Stem(named)) && WrappedText.Stem(named) != WrappedText.Stem(candidate.Word)))
+                    continue;
+            }
+
+            var shown = named == candidate.Word ? spelling : _typed.Value.Spellings.GetValueOrDefault(named, named);
             if (best.Word is null)
-                best = (spelling, candidate.Messages, corpus.AuthorsOf[candidate.Word].Count);
+            {
+                var said = _slice.Messages
+                    .Where(m => WrappedCorpus.Counts(m) && m.Text.Folded.Any(w => w == candidate.Word || w == named))
+                    .ToList();
+                best = (shown, said.Count, said.Select(m => m.AuthorId).Distinct().Count());
+            }
             else
-                runnersUp.Add(spelling);
+            {
+                runnersUp.Add(shown);
+            }
 
             if (runnersUp.Count == 2)
                 break;
@@ -987,8 +1278,10 @@ internal sealed class WrappedTextStats
             if (otherTotal < 300)
                 continue;
 
+            // Two people at least, and not one of them saying it while the other nods once.
             candidates.AddRange(own.Words
                 .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && Topical(w.Key) && !IsFiller(w.Key))
+                .Where(w => own.AuthorsOf[w.Key].Max(a => own.ByAuthor[a][w.Key]) <= MonthWordShare * w.Value)
                 .Select(w => (
                     month.Key,
                     w.Key,
@@ -1007,7 +1300,7 @@ internal sealed class WrappedTextStats
                 continue;
 
             taken.Add(WrappedText.Stem(word));
-            words[month - 1] = spelling;
+            words[month - 1] = Named(word, spelling);
         }
 
         return [.. words];
@@ -1025,7 +1318,7 @@ internal sealed class WrappedTextStats
         // "godziny" and "godzinę" are one word of the night, not two.
         HashSet<string> stems = [];
         return [.. own.Words
-            .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && corpus.Words.ContainsKey(w.Key) && Topical(w.Key))
+            .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && corpus.Words.ContainsKey(w.Key) && Topical(w.Key) && !IsFiller(w.Key))
             .Select(w => (
                 Word: w.Key,
                 Z: WrappedCorpus.LogOdds(w.Value, own.Total, corpus.Words[w.Key] - w.Value, otherTotal, corpus.Words[w.Key], corpus.Total)))
@@ -1065,6 +1358,19 @@ internal sealed class WrappedTextStats
     private static void Count(Dictionary<string, int> counts, string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
 
     private static string Clip(string text, int length) => text.Length <= length ? text : text[..length] + "…";
+
+    private sealed class NameForms
+    {
+        public HashSet<string> Stems { get; } = [];
+        public HashSet<string> Shortened { get; } = [];
+    }
+
+    private sealed class TypedHistory
+    {
+        public HashSet<string> Verbs { get; } = [];
+        public HashSet<string> Pasts { get; } = [];
+        public Dictionary<string, string> Spellings { get; } = [];
+    }
 
     private sealed class WordUse
     {

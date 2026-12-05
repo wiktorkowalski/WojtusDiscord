@@ -17,6 +17,7 @@ namespace DiscordEventService.Services.Wrapped;
 internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions<ConversationOptions> conversationOptions)
 {
     private const long DiscordEpochMs = 1420070400000;
+    private const string WebhookDiscriminator = "0000";
 
     [GeneratedRegex(@"<@!?(\d+)>")]
     private static partial Regex UserMention();
@@ -260,14 +261,22 @@ internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions
             .ToDictionary(g => g.Key, g => g.First());
 
         var rows = await db.Users.AsNoTracking()
-            .Select(u => new { u.Id, u.DiscordId, u.Username, u.GlobalName, u.AvatarHash, u.IsBot })
+            .Select(u => new { u.Id, u.DiscordId, u.Username, u.GlobalName, u.AvatarHash, u.IsBot, u.IsSystem, u.Discriminator })
             .ToListAsync(cancellationToken);
 
         return rows.ToDictionary(
             u => u.Id,
-            u => new WrappedUser(
-                u.DiscordId, u.Username, NullIfBlank(u.GlobalName), NullIfBlank(members.GetValueOrDefault(u.Id)?.Nickname),
-                u.AvatarHash, u.IsBot, members.GetValueOrDefault(u.Id)?.JoinedAtUtc));
+            u =>
+            {
+                var user = new WrappedUser(
+                    u.DiscordId, u.Username, NullIfBlank(u.GlobalName), NullIfBlank(members.GetValueOrDefault(u.Id)?.Nickname),
+                    u.AvatarHash, u.IsBot || u.IsSystem, members.GetValueOrDefault(u.Id)?.JoinedAtUtc);
+
+                // What a webhook posts is a machine's too, and Discord does not always flag its
+                // author as a bot. The author is no account: its discriminator is "0000", which no
+                // person has, except an account that was deleted. That one stays a person.
+                return u.Discriminator == WebhookDiscriminator && !user.IsDeleted ? user with { IsBot = true } : user;
+            });
     }
 
     // Hidden = Conversation:QueryDatabase:HiddenChannelIds, the channels the assistant's database
