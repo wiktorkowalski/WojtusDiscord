@@ -70,7 +70,7 @@ internal sealed class WrappedService(IServiceScopeFactory scopes, ILogger<Wrappe
         if (WrappedPeriod.Parse(period, data.FirstYear, data.LoadedAtUtc) is not { } parsed)
             return null;
 
-        return snapshot.Stories.GetOrAdd(parsed.Key, _ => new Lazy<WrappedStory>(() => new WrappedStory(data, parsed))).Value;
+        return snapshot.Stories.GetOrAdd(parsed.Key, _ => new Lazy<WrappedStory>(() => new WrappedStory(data, parsed, logger))).Value;
     }
 
     private async Task<Snapshot?> SnapshotAsync(CancellationToken cancellationToken)

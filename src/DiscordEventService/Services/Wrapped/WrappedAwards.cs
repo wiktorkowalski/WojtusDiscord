@@ -104,7 +104,7 @@ internal sealed class WrappedAwards
             // A main prize is legendary in the hands of its best fit and epic one step down;
             // a habit is epic for the one who has it most; a curiosity is always rare.
             var rarity = award.Tier >= 3 ? (rank == 1 ? "legendary" : "epic") : award.Tier == 2 && rank == 1 ? "epic" : "rare";
-            awards[winner.Id] = new WrappedAwardDto(award.Key, award.Title, entry.Reason, rarity, award.Emoji, _slice.Member(winner.Id));
+            awards[winner.Id] = new WrappedAwardDto(family, award.Title, entry.Reason, rarity, award.Emoji, _slice.Member(winner.Id));
         }
 
         HashSet<string> titles = [.. awards.Values.Select(a => a.Title)];

@@ -8,6 +8,7 @@ namespace DiscordEventService.Services.Wrapped;
 // when somebody opens it.
 internal sealed class WrappedStory
 {
+    private readonly ILogger _logger;
     private readonly WrappedSlice _slice;
     private readonly WrappedMessageStats _messages;
     private readonly WrappedTextStats _text;
@@ -19,8 +20,9 @@ internal sealed class WrappedStory
     private readonly Lazy<WrappedServerDto> _server;
     private readonly ConcurrentDictionary<ulong, Lazy<WrappedPersonalDto?>> _personal = new();
 
-    public WrappedStory(WrappedDataset data, WrappedPeriod period)
+    public WrappedStory(WrappedDataset data, WrappedPeriod period, ILogger logger)
     {
+        _logger = logger;
         _slice = new WrappedSlice(data, period);
         _messages = new WrappedMessageStats(_slice);
         _text = new WrappedTextStats(_slice);
@@ -41,7 +43,7 @@ internal sealed class WrappedStory
 
     private WrappedServerDto BuildServer()
     {
-        var awards = _awards.All;
+        var awards = List("awards", () => _awards.All);
         var titles = awards.ToDictionary(a => a.Member.Id, a => a.Title);
         var members = _social.Everyone
             .Select(id => new WrappedDirectoryEntryDto(
@@ -56,27 +58,27 @@ internal sealed class WrappedStory
             _slice.Guild,
             members,
             _messages.ServerVolume(),
-            _messages.History(null),
-            _messages.Months(null),
-            _messages.Rhythm(null),
-            _social.Session(),
-            _messages.Channels(null),
+            Section("history", () => _messages.History(null)),
+            Section("months", () => _messages.Months(null)),
+            Section("rhythm", () => _messages.Rhythm(null)),
+            Section("session", _social.Session),
+            List("channels", () => _messages.Channels(null)),
             [.. _messages.Counts.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Take(10).Select(c => new WrappedPersonValueDto(_slice.Member(c.Key), c.Value))],
-            _text.ServerWords(),
-            _text.Parliament(),
-            _social.ServerReactions(),
-            _social.Hit(null),
-            _social.Duos(),
-            _social.Rally(),
-            _text.Monologue(),
-            _voice.ServerVoice(),
-            _activity.ServerGames(),
-            _activity.TopListener(),
-            _extras.ServerMemes(),
-            _messages.Milestones(null),
-            _messages.ServerRecords(),
-            _messages.Cohorts(),
-            _extras.Bot(),
+            Section("words", _text.ServerWords),
+            Section("laughs", _text.Parliament),
+            Section("reactions", _social.ServerReactions),
+            Section("hit", () => _social.Hit(null)),
+            List("duos", _social.Duos),
+            Section("rally", _social.Rally),
+            Section("monologue", _text.Monologue),
+            Section("voice", _voice.ServerVoice),
+            Section("games", _activity.ServerGames),
+            Section("topListener", _activity.TopListener),
+            Section("memes", _extras.ServerMemes),
+            Section("milestones", () => _messages.Milestones(null)),
+            List("records", _messages.ServerRecords),
+            Section("cohorts", _messages.Cohorts),
+            Section("bot", _extras.Bot),
             awards);
     }
 
@@ -91,32 +93,52 @@ internal sealed class WrappedStory
             _slice.PeriodDto,
             _slice.Guild,
             _slice.Member(userId),
-            _messages.Tenure(userId),
-            _messages.Volume(userId),
-            _messages.History(userId),
-            _messages.Months(userId),
-            _messages.Rhythm(userId),
-            _messages.Streak(userId),
-            _messages.Channels(userId),
-            _text.Words(userId),
-            _text.Laugh(userId),
-            _text.Diacritics(userId),
-            _text.Swears(userId),
-            _text.Style(userId),
-            _text.MostYou(userId),
-            _social.Reactions(userId),
-            _social.EmoteQuiz(userId),
-            _social.Hit(userId),
-            _social.People(userId),
-            _social.Conversations(userId),
-            _voice.Voice(userId),
-            _activity.Games(userId),
-            _activity.Listening(userId),
-            _activity.Devices(userId),
-            _extras.Memes(userId),
-            _extras.Quirks(userId),
-            _messages.Milestones(userId),
-            _messages.PersonalRecords(userId),
-            _awards.Of(userId));
+            Section("tenure", () => _messages.Tenure(userId))
+                ?? new WrappedTenureDto(null, null, WrappedDatasetLoader.SnowflakeTime(userId), 0, 0, data.LastYear, [], null),
+            Section("volume", () => _messages.Volume(userId)),
+            Section("history", () => _messages.History(userId)),
+            Section("months", () => _messages.Months(userId)),
+            Section("rhythm", () => _messages.Rhythm(userId)),
+            Section("streak", () => _messages.Streak(userId)),
+            List("channels", () => _messages.Channels(userId)),
+            Section("words", () => _text.Words(userId)),
+            Section("laugh", () => _text.Laugh(userId)),
+            Section("diacritics", () => _text.Diacritics(userId)),
+            Section("swears", () => _text.Swears(userId)),
+            Section("style", () => _text.Style(userId)),
+            Section("mostYou", () => _text.MostYou(userId)),
+            Section("reactions", () => _social.Reactions(userId)),
+            Section("emoteQuiz", () => _social.EmoteQuiz(userId)),
+            Section("hit", () => _social.Hit(userId)),
+            Section("people", () => _social.People(userId)),
+            Section("conversations", () => _social.Conversations(userId)),
+            Section("voice", () => _voice.Voice(userId)),
+            Section("games", () => _activity.Games(userId)),
+            Section("listening", () => _activity.Listening(userId)),
+            Section("devices", () => _activity.Devices(userId)),
+            Section("memes", () => _extras.Memes(userId)),
+            Section("quirks", () => _extras.Quirks(userId))
+                ?? new WrappedQuirksDto(0, 0, 0, null, 0, 0, 0, [], 0, 0, null, 0, null, 0, 0, 0, null, 0),
+            Section("milestones", () => _messages.Milestones(userId)),
+            List("records", () => _messages.PersonalRecords(userId)),
+            Section("award", () => _awards.Of(userId)));
     }
+
+    // One slide's numbers must not cost the whole story: a section that throws is logged and
+    // skipped, exactly like a section with too little data behind it.
+    private T? Section<T>(string name, Func<T?> compute)
+        where T : class
+    {
+        try
+        {
+            return compute();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Wrapped section {Section} of period {Period} failed", name, _slice.Period.Key);
+            return null;
+        }
+    }
+
+    private IReadOnlyList<T> List<T>(string name, Func<IReadOnlyList<T>> compute) => Section(name, compute) ?? [];
 }

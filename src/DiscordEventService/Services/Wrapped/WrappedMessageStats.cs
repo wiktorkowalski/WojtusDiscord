@@ -391,7 +391,8 @@ internal sealed class WrappedMessageStats
             .ToList();
 
         // The first thing they said that can still be shown: not deleted, some text, not a wall.
-        var first = all.Take(25).FirstOrDefault(m => _slice.Quotable(m) && m.Text.Plain.Length is >= 2 and <= 200 && !m.Text.HasMention);
+        var first = all.Take(25).FirstOrDefault(m =>
+            _slice.Quotable(m) && m.Text.Plain.Length is >= 2 and <= 200 && !m.Text.HasMention && !WrappedText.IsSensitive(m.Text.Folded));
         return new WrappedTenureDto(
             all.Count > 0 ? all[0].CreatedAtUtc : null,
             user?.JoinedAtUtc,
@@ -421,7 +422,7 @@ internal sealed class WrappedMessageStats
             .Zip(thresholds.Where(t => t <= total && _slice.Period.Contains(all[t - 1].CreatedAtUtc)))
             .Select(p => new WrappedMilestoneDto(
                 p.Second, p.First.CreatedAtUtc, _slice.Member(p.First.AuthorId),
-                p.First.Text.Plain.Length is >= 1 and <= 200 ? _slice.Quote(p.First) : null))
+                p.First.Text.Plain.Length is >= 1 and <= 200 && !WrappedText.IsSensitive(p.First.Text.Folded) ? _slice.Quote(p.First) : null))
             .ToList();
 
         var next = thresholds.FirstOrDefault(t => t > total);

@@ -610,7 +610,7 @@ internal sealed class WrappedTextStats
         else if (meanRun <= 1.2 && median is >= 13 and <= 60) archetype = "sniper";
         else archetype = "narrator";
 
-        var (trait, traitShare) = Trait(userId, own);
+        var (trait, traitShare) = Trait(own);
         return new WrappedStyleDto(
             archetype,
             median,
@@ -626,7 +626,7 @@ internal sealed class WrappedTextStats
     }
 
     // The habit that sets the member apart from everybody else, tested as two proportions.
-    private (string? Trait, double Share) Trait(ulong userId, StyleTally own)
+    private (string? Trait, double Share) Trait(StyleTally own)
     {
         var everyone = _styles.Value.Values;
         var total = everyone.Sum(s => s.Lengths.Count);
@@ -652,7 +652,6 @@ internal sealed class WrappedTextStats
                 (best, bestZ, bestShare) = (TraitNames[i], z, Math.Round(p1, 4));
         }
 
-        _ = userId;
         return (best, bestShare);
     }
 
