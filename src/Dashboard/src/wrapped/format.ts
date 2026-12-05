@@ -79,6 +79,11 @@ export function inMessages(n: number): string {
   return `w${NBSP}${nf(n)}${NBSP}${n === 1 ? 'wiadomości' : 'wiadomościach'}`
 }
 
+/** "od 3 osób": the genitive, which after a number has two forms only. */
+export function fromPeople(n: number): string {
+  return `od${NBSP}${nf(n)}${NBSP}${n === 1 ? 'osoby' : 'osób'}`
+}
+
 export function usd(n: number): string {
   return `${n < 10 ? n.toFixed(2).replace('.', ',') : dec(n)}${NBSP}$`
 }

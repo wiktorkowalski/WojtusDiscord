@@ -8,6 +8,9 @@ namespace DiscordEventService.Services.Wrapped;
 // ask for them. Built once per period and shared by the server story and every personal one.
 internal sealed partial class WrappedSlice
 {
+    // What stands in for the name of a deleted account.
+    public const string DeletedAccount = "Usunięte konto";
+
     // A voice channel people are parked in does not count as time together. Discord keeps the
     // guild's AFK channel id in the guild settings, which the bot does not store, so the name decides.
     private static bool IsAfkChannel(WrappedChannel? channel) =>
@@ -85,17 +88,47 @@ internal sealed partial class WrappedSlice
         Period.Key, Period.Year, Period.IsAllTime && Data.Messages.Count > 0 ? Data.Messages[0].CreatedAtUtc : Period.FromUtc,
         Period.ToUtc, Period.IsComplete, Data.VoiceTrackedFromUtc, Data.PresenceTrackedFromUtc);
 
-    public WrappedMemberDto Member(ulong id) => Data.Users.TryGetValue(id, out var user)
-        ? new WrappedMemberDto(id, user.DisplayName, user.AvatarHash)
-        : new WrappedMemberDto(id, "?", null);
+    // A deleted account is never named, here or anywhere: where a fact still has to say who (the
+    // author of the server's 10,000th message), it gets this, without the id. The lists of people
+    // do not get that far: Top, Rank and the calculators leave such an account out.
+    public WrappedMemberDto Member(ulong id)
+    {
+        if (!Data.Users.TryGetValue(id, out var user))
+            return new WrappedMemberDto(id, "?", null);
+
+        return user.IsDeleted ? new WrappedMemberDto(0, DeletedAccount, null) : new WrappedMemberDto(id, user.DisplayName, user.AvatarHash);
+    }
+
+    // The highest values among the people a list can name. A deleted account counts in every
+    // total and holds no place.
+    public List<WrappedPersonValueDto> Top(IEnumerable<KeyValuePair<ulong, double>> values, int take, Func<double, double>? show = null) =>
+        [.. values.Where(v => Data.IsPresentable(v.Key))
+            .OrderByDescending(v => v.Value).ThenBy(v => v.Key)
+            .Take(take)
+            .Select(v => new WrappedPersonValueDto(Member(v.Key), show is null ? v.Value : show(v.Value)))];
+
+    // 1-based place of a member among the people a list can name, highest value first, so it is
+    // the place the member has in Top. 0 = not ranked.
+    public int Rank(IReadOnlyDictionary<ulong, double> values, ulong userId)
+    {
+        if (!values.TryGetValue(userId, out var own) || own <= 0)
+            return 0;
+
+        return 1 + values.Count(v => v.Value > own && Data.IsPresentable(v.Key));
+    }
 
     public string ChannelName(ulong id) => Data.Channels.TryGetValue(id, out var channel) ? channel.Name : "?";
 
     public static WrappedEmoteDto Emote(WrappedEmote emote) => new(emote.Name, emote.Id, emote.IsAnimated);
 
-    // Deleted messages and NSFW channels are never quoted. (Hidden channels are not loaded at all.)
+    // Never quoted: a deleted message, anything a deleted account wrote, an NSFW channel and a
+    // message with a sensitive word. (Hidden channels are not loaded at all.) Every quote goes
+    // through here, so no slide can forget one of the four.
     public bool Quotable(WrappedMessage message) =>
-        !message.IsDeleted && !(Data.Channels.TryGetValue(message.SourceChannelId, out var channel) && channel.IsNsfw);
+        !message.IsDeleted
+        && Data.IsPresentable(message.AuthorId)
+        && !(Data.Channels.TryGetValue(message.SourceChannelId, out var channel) && channel.IsNsfw)
+        && !WrappedText.IsSensitive(message.Text.Folded);
 
     public WrappedQuoteDto? Quote(WrappedMessage message)
     {
@@ -130,7 +163,8 @@ internal sealed partial class WrappedSlice
     public string Render(string content)
     {
         var text = UserMention().Replace(content, m =>
-            ulong.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && Data.Users.TryGetValue(id, out var user)
+            ulong.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                && Data.Users.TryGetValue(id, out var user) && !user.IsDeleted
                 ? "@" + user.DisplayName
                 : "@ktoś");
         text = ChannelMention().Replace(text, m =>
@@ -141,16 +175,6 @@ internal sealed partial class WrappedSlice
         text = CustomEmote().Replace(text, ":$1:");
         text = Timestamp().Replace(text, string.Empty);
         return text.Trim();
-    }
-
-    // 1-based place of a value among the positive values, highest first. 0 = not ranked.
-    public static int Rank<TKey>(IReadOnlyDictionary<TKey, double> values, TKey key)
-        where TKey : notnull
-    {
-        if (!values.TryGetValue(key, out var own) || own <= 0)
-            return 0;
-
-        return 1 + values.Values.Count(v => v > own);
     }
 
     public static string LocalStamp(DateTime utc) =>

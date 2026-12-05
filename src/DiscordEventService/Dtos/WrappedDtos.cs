@@ -309,10 +309,12 @@ public sealed record WrappedConversationsDto(
 
 // The biggest session of the period: everybody writing with gaps of at most 30 minutes.
 // Series: messages per 5 minutes from the start.
+// Authors: everybody who wrote in it. People: the ones who wrote the most, by name.
 public sealed record WrappedSessionDto(
     DateTime StartUtc,
     DateTime EndUtc,
     int Messages,
+    int Authors,
     IReadOnlyList<WrappedPersonValueDto> People,
     string TopChannel,
     IReadOnlyList<string> Words,
@@ -363,7 +365,8 @@ public sealed record WrappedVoiceNightDto(
     int Peak,
     IReadOnlyList<WrappedVoiceLaneDto> Lanes);
 
-public sealed record WrappedGatheringDto(DateTime AtUtc, string ChannelName, IReadOnlyList<WrappedMemberDto> People);
+// Size: how many sat there at once. People: the ones of them a slide can name.
+public sealed record WrappedGatheringDto(DateTime AtUtc, string ChannelName, int Size, IReadOnlyList<WrappedMemberDto> People);
 
 // The weekly slot when the server most reliably ends up on voice. Weekday: 0 = Monday.
 public sealed record WrappedRitualDto(int Weekday, int Hour, int Hits, int Weeks, IReadOnlyList<WrappedMemberDto> Regulars);
@@ -404,7 +407,8 @@ public sealed record WrappedGamesDto(
     string? CoPlayGame,
     IReadOnlyList<string> PlayedOnce);
 
-public sealed record WrappedSquadDto(string Game, DateTime AtUtc, IReadOnlyList<WrappedMemberDto> Players);
+// Size: how many played at once. Players: the ones of them a slide can name.
+public sealed record WrappedSquadDto(string Game, DateTime AtUtc, int Size, IReadOnlyList<WrappedMemberDto> Players);
 
 public sealed record WrappedServerGamesDto(
     double ActiveHours,

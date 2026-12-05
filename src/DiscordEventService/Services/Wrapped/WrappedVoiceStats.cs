@@ -54,15 +54,9 @@ internal sealed class WrappedVoiceStats
             .Select(g => (g.Key, Seconds: g.Sum(v => v.Seconds)))
             .OrderByDescending(c => c.Seconds).ThenBy(c => c.Key).First();
 
-        var partners = sweep.Together
-            .Where(p => p.Key.First == userId || p.Key.Second == userId)
-            .Select(p => (Other: p.Key.First == userId ? p.Key.Second : p.Key.First, Seconds: p.Value))
-            .OrderByDescending(p => p.Seconds).ThenBy(p => p.Other)
-            .ToList();
+        var partners = Partners(userId);
         var partner = partners.Count > 0 && partners[0].Seconds >= 1800 ? partners[0] : default;
-        var mutual = partner.Seconds > 0 && sweep.Together
-            .Where(p => p.Key.First == partner.Other || p.Key.Second == partner.Other)
-            .All(p => p.Value <= partner.Seconds);
+        var mutual = partner.Seconds > 0 && Partners(partner.Other).All(p => p.Seconds <= partner.Seconds);
 
         double night = 0;
         foreach (var interval in intervals)
@@ -76,7 +70,7 @@ internal sealed class WrappedVoiceStats
 
         return new WrappedVoiceDto(
             WrappedSlice.Hours(seconds),
-            WrappedSlice.Rank(_ranked.Value, userId),
+            _slice.Rank(_ranked.Value, userId),
             _ranked.Value.Count,
             intervals.Select(v => VoiceDay(v.StartUtc)).Distinct().Count(),
             sittings.Count,
@@ -116,23 +110,30 @@ internal sealed class WrappedVoiceStats
             .Select(c => new WrappedLabelCountDto(_slice.ChannelName(c.Key), WrappedSlice.Hours(c.Seconds)))
             .ToList();
 
+        // The hours are everybody's; a name goes only to an account that still exists.
         var longest = _byUser.Value
+            .Where(u => Named(u.Key))
             .Select(u => (u.Key, Sitting: VoiceTimeline.Sittings(u.Value, SittingBreak).OrderByDescending(s => s.Seconds).First()))
             .OrderByDescending(u => u.Sitting.Seconds).ThenBy(u => u.Key)
-            .First();
+            .FirstOrDefault();
 
-        var pair = sweep.Together.OrderByDescending(p => p.Value).ThenBy(p => p.Key.First).ThenBy(p => p.Key.Second).FirstOrDefault();
+        var pair = sweep.Together
+            .Where(p => Named(p.Key.First) && Named(p.Key.Second))
+            .OrderByDescending(p => p.Value).ThenBy(p => p.Key.First).ThenBy(p => p.Key.Second)
+            .FirstOrDefault();
         var gathering = sweep.BiggestGathering;
         return new WrappedServerVoiceDto(
             WrappedSlice.Hours(total),
             _ranked.Value.Count,
-            Top(_ranked.Value, 5, WrappedSlice.Hours),
+            _slice.Top(_ranked.Value, 5, WrappedSlice.Hours),
             channels,
             gathering is null || gathering.Users.Length < 3
                 ? null
-                : new WrappedGatheringDto(gathering.StartUtc, _slice.ChannelName(HomeOf(gathering.ChannelId)), [.. gathering.Users.Select(_slice.Member)]),
-            new WrappedPersonValueDto(_slice.Member(longest.Key), WrappedSlice.Hours(longest.Sitting.Seconds)),
-            Sitting(longest.Key, longest.Sitting),
+                : new WrappedGatheringDto(
+                    gathering.StartUtc, _slice.ChannelName(HomeOf(gathering.ChannelId)), gathering.Users.Length,
+                    [.. gathering.Users.Where(Named).Select(_slice.Member)]),
+            longest.Key == 0 ? null : new WrappedPersonValueDto(_slice.Member(longest.Key), WrappedSlice.Hours(longest.Sitting.Seconds)),
+            longest.Key == 0 ? null : Sitting(longest.Key, longest.Sitting),
             pair.Value >= 3600
                 ? new WrappedPairDto(_slice.Member(pair.Key.First), _slice.Member(pair.Key.Second), 1, 0, 0, 0, WrappedSlice.Hours(pair.Value))
                 : null,
@@ -140,8 +141,15 @@ internal sealed class WrappedVoiceStats
             Ritual(sweep));
     }
 
-    private List<WrappedPersonValueDto> Top(IReadOnlyDictionary<ulong, double> values, int take, Func<double, double> show) =>
-        [.. values.OrderByDescending(v => v.Value).ThenBy(v => v.Key).Take(take).Select(v => new WrappedPersonValueDto(_slice.Member(v.Key), show(v.Value)))];
+    private bool Named(ulong userId) => _slice.Data.IsPresentable(userId);
+
+    // Who a member shared a channel with, the most time first: only people a slide can name.
+    private List<(ulong Other, double Seconds)> Partners(ulong userId) =>
+        [.. _sweep.Value.Together
+            .Where(p => p.Key.First == userId || p.Key.Second == userId)
+            .Select(p => (Other: p.Key.First == userId ? p.Key.Second : p.Key.First, Seconds: p.Value))
+            .Where(p => Named(p.Other))
+            .OrderByDescending(p => p.Seconds).ThenBy(p => p.Other)];
 
     private ulong HomeOf(ulong channelId) => _slice.Data.Channels.TryGetValue(channelId, out var channel) ? channel.HomeId : channelId;
 
@@ -187,7 +195,7 @@ internal sealed class WrappedVoiceStats
             sitting.StartUtc,
             sitting.EndUtc,
             WrappedSlice.Hours(sitting.Seconds),
-            [.. company.Where(c => c.Value >= 600).OrderByDescending(c => c.Value).ThenBy(c => c.Key).Take(5).Select(c => _slice.Member(c.Key))]);
+            [.. company.Where(c => c.Value >= 600 && Named(c.Key)).OrderByDescending(c => c.Value).ThenBy(c => c.Key).Take(5).Select(c => _slice.Member(c.Key))]);
     }
 
     // The evening with the most person-hours, as lanes: who came when and who stayed to the end.
@@ -204,27 +212,31 @@ internal sealed class WrappedVoiceStats
 
         var start = best.Spans.Min(s => s.StartUtc);
         var end = best.Spans.Max(s => s.EndUtc);
-        var lanes = best.Spans
+        var everybody = best.Spans
             .SelectMany(s => s.Users.Select(u => (User: u, Range: new TimeRange(s.StartUtc, s.EndUtc))))
             .GroupBy(l => l.User)
             .Select(g => (User: g.Key, Ranges: Merge(g.Select(l => l.Range))))
-            .OrderByDescending(l => l.Ranges.Sum(r => r.Seconds))
-            .ThenBy(l => l.User)
-            .Take(12)
-            .OrderBy(l => l.Ranges[0].StartUtc)
-            .ThenBy(l => l.User)
             .ToList();
 
-        // The most people at once, whatever the channel.
+        // The most people at once, whatever the channel: everybody counts, also who gets no lane.
         var peak = 0;
         var present = 0;
-        foreach (var (_, delta) in lanes
+        foreach (var (_, delta) in everybody
             .SelectMany(l => l.Ranges.SelectMany(r => new[] { (At: r.StartUtc, Delta: 1), (At: r.EndUtc, Delta: -1) }))
             .OrderBy(e => e.At).ThenBy(e => e.Delta))
         {
             present += delta;
             peak = Math.Max(peak, present);
         }
+
+        var lanes = everybody
+            .Where(l => Named(l.User))
+            .OrderByDescending(l => l.Ranges.Sum(r => r.Seconds))
+            .ThenBy(l => l.User)
+            .Take(12)
+            .OrderBy(l => l.Ranges[0].StartUtc)
+            .ThenBy(l => l.User)
+            .ToList();
 
         return new WrappedVoiceNightDto(
             start,
@@ -292,7 +304,7 @@ internal sealed class WrappedVoiceStats
             return null;
 
         var regulars = slot
-            .SelectMany(c => c.Value.Where(p => p.Value >= 600).Select(p => p.Key))
+            .SelectMany(c => c.Value.Where(p => p.Value >= 600 && Named(p.Key)).Select(p => p.Key))
             .GroupBy(u => u)
             .Where(g => g.Count() >= 0.5 * slot.Count())
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)

@@ -1816,6 +1816,9 @@
   flex: 1 1 0;
   min-height: 0;
   display: grid;
+  /* One cell exactly as big as the box, so the image's 100% means the box: a tall meme shrinks
+     to fit instead of losing its punchline under the edge. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   border-radius: 1em;
   overflow: hidden;
@@ -1869,14 +1872,18 @@
   gap: 0.18em;
 }
 
+/* A title with a channel name in it ("Ambasador 🔊 Pomoc Techniczna") takes a second line before it is cut. */
 .wr-gala-row b {
   font-family: var(--wr-display);
   font-weight: 800;
   font-size: 1.02em;
   line-height: 1.1;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .wr-gala-row small {

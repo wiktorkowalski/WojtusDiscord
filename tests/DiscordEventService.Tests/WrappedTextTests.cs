@@ -206,6 +206,8 @@ public sealed class WrappedTextTests
     [InlineData("chujowy", "chuj")]
     [InlineData("hujowo", "chuj")]
     [InlineData("pierdole", "pierd")]
+    [InlineData("jprdl", "pierd")]
+    [InlineData("jpdl", "pierd")]
     [InlineData("zajebiscie", "jeb")]
     [InlineData("pizda", "pizd")]
     [InlineData("gowno", "gown")]

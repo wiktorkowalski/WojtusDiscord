@@ -52,7 +52,7 @@ internal sealed class WrappedExtrasStats
 
         return new WrappedMemesDto(
             own.Count,
-            WrappedSlice.Rank(_posters.Value, userId),
+            _slice.Rank(_posters.Value, userId),
             _posters.Value.Count,
             own.Select(m => m.Message.Id).Distinct().Sum(id => _slice.ReactionsByMessage[id].Count(r => !r.IsSelf)),
             TopMeme(own),
@@ -69,7 +69,7 @@ internal sealed class WrappedExtrasStats
 
         return new WrappedServerMemesDto(
             _slice.Memes.Count,
-            [.. _posters.Value.OrderByDescending(p => p.Value).ThenBy(p => p.Key).Take(5).Select(p => new WrappedPersonValueDto(_slice.Member(p.Key), p.Value))],
+            _slice.Top(_posters.Value, 5),
             TopMeme(_slice.Memes),
             Labels(_slice.Memes.SelectMany(m => m.Templates), 5),
             Labels(_slice.Memes.SelectMany(m => m.Tags), 8),
@@ -207,7 +207,7 @@ internal sealed class WrappedExtrasStats
 
             var seconds = (message.CreatedAtUtc - startUtc).TotalSeconds;
             if (seconds >= 45 && seconds > (record ?? 0) && !message.HasAttachments && _slice.Quotable(message)
-                && message.Text.Plain.Length is >= 1 and <= 15 && !WrappedText.IsSensitive(message.Text.Folded))
+                && message.Text.Plain.Length is >= 1 and <= 15)
                 (record, recordContent) = (Math.Round(seconds), message.Text.Plain);
         }
 
@@ -232,7 +232,7 @@ internal sealed class WrappedExtrasStats
             return null;
 
         var asker = questions.GroupBy(q => q.UserId)
-            .Where(g => _data.Human(g.Key) is not null)
+            .Where(g => _data.IsPresentable(g.Key))
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
             .FirstOrDefault();
         return new WrappedBotDto(

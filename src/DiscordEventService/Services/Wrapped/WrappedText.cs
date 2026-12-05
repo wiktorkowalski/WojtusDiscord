@@ -193,7 +193,8 @@ internal static partial class WrappedText
     {
         if (folded.Contains("kurw", StringComparison.Ordinal)) return "kurw";
         if (folded.Contains("chuj", StringComparison.Ordinal) || folded.StartsWith("huj", StringComparison.Ordinal)) return "chuj";
-        if (folded.Contains("pierd", StringComparison.Ordinal)) return "pierd";
+        // "jprdl": the same sentence without its vowels.
+        if (folded.Contains("pierd", StringComparison.Ordinal) || folded is "jprdl" or "jpdl" or "jprd") return "pierd";
         if (folded.Contains("jeb", StringComparison.Ordinal)) return "jeb";
         if (folded.Contains("pizd", StringComparison.Ordinal)) return "pizd";
         if (folded.StartsWith("gown", StringComparison.Ordinal)) return "gown";

@@ -63,7 +63,7 @@ internal sealed class WrappedSocialStats
         // Who shows up when this member starts talking, more than they show up anyway.
         WrappedMemberDto? summoned = null;
         double summonedRate = 0, summonedLift = 1.15;
-        foreach (var other in started.SelectMany(c => c.Authors).Where(a => a != userId).GroupBy(a => a).Where(g => g.Count() >= 3))
+        foreach (var other in started.SelectMany(c => c.Authors).Where(a => a != userId && _data.IsPresentable(a)).GroupBy(a => a).Where(g => g.Count() >= 3))
         {
             var elsewhere = shared.Where(c => c.Starter != other.Key && c.Starter != userId).ToList();
             var usual = (elsewhere.Count(c => c.Authors.Contains(other.Key)) + 1.0) / (elsewhere.Count + 2.0);
@@ -74,7 +74,7 @@ internal sealed class WrappedSocialStats
         }
 
         var replies = _responses.Value.Where(r => r.Responder == userId).Select(r => r.Seconds).ToList();
-        var fastest = _responses.Value.Where(r => r.To == userId)
+        var fastest = _responses.Value.Where(r => r.To == userId && _data.IsPresentable(r.Responder))
             .GroupBy(r => r.Responder)
             .Where(g => g.Count() >= 5)
             .Select(g => (g.Key, Median: WrappedSlice.Median([.. g.Select(r => r.Seconds)])))
@@ -154,10 +154,8 @@ internal sealed class WrappedSocialStats
             from,
             session[^1].CreatedAtUtc,
             session.Count,
-            [.. session.GroupBy(m => m.AuthorId)
-                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-                .Take(6)
-                .Select(g => new WrappedPersonValueDto(_slice.Member(g.Key), g.Count()))],
+            session.Select(m => m.AuthorId).Distinct().Count(),
+            _slice.Top(session.GroupBy(m => m.AuthorId).Select(g => KeyValuePair.Create(g.Key, (double)g.Count())), 8),
             _slice.ChannelName(channel),
             _text.Distinctive(session, 5),
             series,
@@ -174,8 +172,10 @@ internal sealed class WrappedSocialStats
             return null;
 
         var facts = _facts.Value;
-        var fan = received.GroupBy(r => r.ReactorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
-        var idol = given.GroupBy(r => r.Message.AuthorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
+        var fan = received.Where(r => _data.IsPresentable(r.ReactorId))
+            .GroupBy(r => r.ReactorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
+        var idol = given.Where(r => _data.IsPresentable(r.Message.AuthorId))
+            .GroupBy(r => r.Message.AuthorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
         var latency = facts.Latency.GetValueOrDefault(userId);
         return new WrappedReactionsDto(
             given.Count,
@@ -186,7 +186,7 @@ internal sealed class WrappedSocialStats
             fan is not null && fan.Count() >= 5 ? new WrappedPersonValueDto(_slice.Member(fan.Key), fan.Count()) : null,
             idol is not null && idol.Count() >= 5 ? new WrappedPersonValueDto(_slice.Member(idol.Key), idol.Count()) : null,
             WrappedSlice.Share(facts.Laughed.GetValueOrDefault(userId), _slice.MessageCount(userId)),
-            facts.Laughed.GetValueOrDefault(userId) == 0 ? 0 : WrappedSlice.Rank(facts.Funny, userId),
+            facts.Laughed.GetValueOrDefault(userId) == 0 ? 0 : _slice.Rank(facts.Funny, userId),
             _slice.ReactionsByReactor[userId].Count(r => r.IsSelf),
             latency is { Count: >= 15 } ? Math.Round(WrappedSlice.Median(latency), 1) : null,
             facts.First.GetValueOrDefault(userId));
@@ -219,8 +219,8 @@ internal sealed class WrappedSocialStats
             return null;
 
         var facts = _facts.Value;
-        var funniest = facts.Funny.OrderByDescending(f => f.Value).ThenBy(f => f.Key).FirstOrDefault();
-        var fastest = facts.Latency.Where(l => l.Value.Count >= 15)
+        var funniest = facts.Funny.Where(f => _data.IsPresentable(f.Key)).OrderByDescending(f => f.Value).ThenBy(f => f.Key).FirstOrDefault();
+        var fastest = facts.Latency.Where(l => l.Value.Count >= 15 && _data.IsPresentable(l.Key))
             .Select(l => (l.Key, Median: WrappedSlice.Median(l.Value)))
             .OrderBy(l => l.Median).ThenBy(l => l.Key)
             .FirstOrDefault();
@@ -228,8 +228,8 @@ internal sealed class WrappedSocialStats
             reactions.Count,
             reactions.Select(r => r.Emote.Key).Distinct().Count(),
             TopEmotes(reactions, 8),
-            TopPeople(reactions.GroupBy(r => r.ReactorId).ToDictionary(g => g.Key, g => (double)g.Count()), 5),
-            TopPeople(reactions.GroupBy(r => r.Message.AuthorId).ToDictionary(g => g.Key, g => (double)g.Count()), 5),
+            _slice.Top(reactions.GroupBy(r => r.ReactorId).Select(g => KeyValuePair.Create(g.Key, (double)g.Count())), 5),
+            _slice.Top(reactions.GroupBy(r => r.Message.AuthorId).Select(g => KeyValuePair.Create(g.Key, (double)g.Count())), 5),
             funniest.Value > 0
                 ? new WrappedPersonValueDto(_slice.Member(funniest.Key), WrappedSlice.Share(facts.Laughed.GetValueOrDefault(funniest.Key), _slice.MessageCount(funniest.Key)))
                 : null,
@@ -246,7 +246,7 @@ internal sealed class WrappedSocialStats
         foreach (var message in messages)
         {
             var reactions = _slice.ReactionsByMessage[message.Id];
-            if (!reactions.Any() || !_slice.Quotable(message) || WrappedText.IsSensitive(message.Text.Folded))
+            if (!reactions.Any() || !_slice.Quotable(message))
                 continue;
 
             // A ping of the whole server or of a role collects reactions for being a ping, and
@@ -298,9 +298,6 @@ internal sealed class WrappedSocialStats
             .OrderByDescending(e => e.Count)
             .ThenBy(e => e.Emote.Name, StringComparer.Ordinal)
             .Take(take)];
-
-    private List<WrappedPersonValueDto> TopPeople(Dictionary<ulong, double> values, int take) =>
-        [.. values.OrderByDescending(v => v.Value).ThenBy(v => v.Key).Take(take).Select(v => new WrappedPersonValueDto(_slice.Member(v.Key), v.Value))];
 
     // ---- People ----
 
@@ -513,11 +510,12 @@ internal sealed class WrappedSocialStats
     {
         var mentions = _links.Value.Mentions;
         var given = mentions.Where(m => m.Key.From == userId).ToList();
-        var top = given.OrderByDescending(m => m.Value).ThenBy(m => m.Key.To).FirstOrDefault();
+        var named = given.Where(m => _data.IsPresentable(m.Key.To)).ToList();
+        var top = named.OrderByDescending(m => m.Value).ThenBy(m => m.Key.To).FirstOrDefault();
         return (
             (int)given.Sum(m => m.Value),
             (int)mentions.Where(m => m.Key.To == userId).Sum(m => m.Value),
-            given.Count == 0 ? null : top.Key.To,
+            named.Count == 0 ? null : top.Key.To,
             (int)top.Value);
     }
 
@@ -584,7 +582,8 @@ internal sealed class WrappedSocialStats
                     && turns[j].StartUtc - turns[j - 1].EndUtc <= Nearby)
                     j++;
 
-                if (j - i >= 6)
+                // A rally is shown with both names, so it takes two accounts that still exist.
+                if (j - i >= 6 && _data.IsPresentable(first) && _data.IsPresentable(second))
                     rallies.Add(new RallyRun(first, second, j - i, turns[i].StartUtc, turns[j - 1].EndUtc, channel[0].ChannelId));
                 i = j - 1;
             }

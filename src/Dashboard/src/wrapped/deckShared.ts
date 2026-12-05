@@ -1,6 +1,7 @@
 // What both decks share: the slide factory and the few phrases that depend on the period.
 import type { ReactNode } from 'react'
-import { MONTHS_GEN, dec, nf, parseLocal, pct, toLocalStamp, utcDay } from './format'
+import { MONTHS_GEN, count, dec, parseLocal, pct, toLocalStamp, utcDay } from './format'
+import { N } from './plural'
 import type { Act, SlideSpec, Theme } from './story'
 import type { WrappedChannelStat, WrappedPeriod } from './types'
 
@@ -33,6 +34,11 @@ export function inPeriod(period: WrappedPeriod): string {
   return period.year === null ? 'od początku' : `w ${period.year}`
 }
 
+/** "roku" / "wszech czasów": the second half of "Hit roku", for a title that holds in both views. */
+export function era(d: { period: WrappedPeriod }): string {
+  return d.period.year === null ? 'wszech czasów' : 'roku'
+}
+
 /** "stan na 5 grudnia" while the year is still running. */
 export function asOf(period: WrappedPeriod): string | null {
   if (period.isComplete || period.year === null) return null
@@ -62,13 +68,18 @@ const PAN_TADEUSZ_WORDS = 68_000
 
 /** Words measured in copies of "Pan Tadeusz". */
 export function tadeusz(words: number, server: boolean): string {
+  const said = count(words, N.word)
   if (words >= PAN_TADEUSZ_WORDS) {
-    return `${nf(words)} słów. To ${dec(words / PAN_TADEUSZ_WORDS)}× „Pan Tadeusz”, tylko z większą liczbą „xd”.`
+    return `${said}. To ${dec(words / PAN_TADEUSZ_WORDS)}× „Pan Tadeusz”, tylko z większą liczbą „xd”.`
   }
   if (words >= 3000) {
-    return `${nf(words)} słów. To ${pct(words / PAN_TADEUSZ_WORDS)} „Pana Tadeusza”. Mickiewicz czuje oddech na plecach.`
+    return `${said}. To ${pct(words / PAN_TADEUSZ_WORDS)} „Pana Tadeusza”. Mickiewicz czuje oddech na plecach.`
   }
-  return server ? `${nf(words)} słów. Krótko i na temat.` : `${nf(words)} słów. Mało słów, zero lania wody. Szanuję.`
+  if (server) return words === 0 ? 'Ani jednego słowa. Same obrazki.' : `${said}. Krótko i na temat.`
+  // A handful of words is no "style" yet: the joke about not wasting them starts where there are some to waste.
+  if (words === 0) return 'Ani jednego słowa. Obrazek mówi więcej.'
+  if (words < 100) return `${said}. Każde na wagę złota.`
+  return `${said}. Mało słów, zero lania wody. Szanuję.`
 }
 
 /** "2 h 30 min" / "45 min" from hours with one decimal. */

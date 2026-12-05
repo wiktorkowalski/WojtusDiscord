@@ -61,8 +61,41 @@ internal sealed class WrappedTextStats
         + "monika natalia julia zuzia asia gosia agata ewa paulina karolina weronika wiktoria iza justyna dominika sylwia "
         + "klaudia patrycja martyna").Split(' ');
 
-    // How the usual spelling of an infinitive or of a first-person past tense ends.
-    private static readonly string[] VerbEndings = ["ć", "łem", "łam", "łeś", "łaś", "liśmy", "łyśmy"];
+    // How the usual spelling of a verb form ends and of next to nothing else: an infinitive, the
+    // past tense of "I", "you" and "we", of the "-ąć" verbs ("wziął", "zaczęli") and of the "-ić"
+    // and "-yć" ones ("zrobił", "skończyło"), those from the length where "pył" and "tył" are over.
+    private static readonly (string Ending, int MinLength)[] VerbEndings =
+    [
+        ("ć", 0), ("łem", 0), ("łam", 0), ("łeś", 0), ("łaś", 0), ("liśmy", 0), ("łyśmy", 0),
+        ("ął", 0), ("ęła", 0), ("ęło", 0), ("ęli", 0), ("ęły", 0),
+        ("ił", 5), ("ył", 5), ("iło", 6), ("yło", 6),
+    ];
+
+    // The past tense as people type it, with "ł" or without, the longest ending first.
+    private static readonly string[] PastEndings = ["lem", "lam", "les", "las", "la", "lo", "li", "ly", "l"];
+
+    // What stands in an infinitive where "robię", "myślę", "liczę" and "widzę" have their "ę".
+    private static readonly string[] FirstPersonOf = ["c", "ec", "yc", "iec"];
+
+    // "zrobiliście", "wzięłyśmy": the plural of "you" and "we" in the past tense.
+    private static readonly string[] PluralPastEndings = ["liscie", "lyscie", "lismy", "lysmy"];
+
+    // Words that say when, how or how much, and the nouns that stand for anything: no year is
+    // "the year of ostatnio". They stay somebody's own words; only a year and a month skip them.
+    private static readonly HashSet<string> NotTopics =
+    [
+        .. ("ostatnio wczoraj jutro zaraz niedlugo dawno niedawno obecnie aktualnie najpierw wreszcie nareszcie ciagle wciaz "
+            + "czesto rzadko normalnie dokladnie oczywiscie pewnie niestety akurat praktycznie totalnie kompletnie zupelnie "
+            + "calkiem dosyc mega mocno ostro lekko ciezko latwo trudno dlugo krotko pozno wczesnie szybko wolno fajnie super "
+            + "slabo ladnie niezle swietnie idealnie ewentualnie koniecznie specjalnie razem wszedzie nigdzie rano wieczorem "
+            + "razy dni dzien dnia czas czasu pol nowy nowa nowe nowego nowej nowych pierwszy pierwsza pierwsze drugi druga "
+            + "stary stara stare duzy duza duze maly mala male wielki wielka cale rzecz rzeczy sprawa sprawy ludzie ludzi "
+            + "osoba osoby nikt wszystkiego wszystkim kazda kazde zalezy wyglada dziala widac slychac kolo strone strony "
+            + "koniec poczatek chwile chwila chwili moment momencie tydzien tygodnia tygodniu miesiac miesiaca rok lata "
+            + "godzine godziny godzin minut minuty fakt faktycznie sens sensie racja racje pytanie ilosc liczba ciekawe "
+            + "samo same sami")
+            .Split(' '),
+    ];
 
     private readonly WrappedSlice _slice;
     private readonly WrappedDataset _data;
@@ -163,7 +196,8 @@ internal sealed class WrappedTextStats
         HashSet<string> stems = [];
         foreach (var candidate in candidates)
         {
-            if (!uses.TryGetValue(candidate.Word, out var use) || use.Days.Count < minDays || !stems.Add(WrappedText.Stem(candidate.Word)))
+            if (!uses.TryGetValue(candidate.Word, out var use) || use.Days.Count < minDays || IsVerbForm(candidate.Word, use.Display)
+                || !stems.Add(WrappedText.Stem(candidate.Word)))
                 continue;
 
             var multiplier = (candidate.Own + 0.5) / (ownTotal + 1) / ((candidate.Other + 0.5) / (otherTotal + 1));
@@ -190,9 +224,73 @@ internal sealed class WrappedTextStats
         && !WrappedText.IsSensitive([word])
         && !IsName(word);
 
-    // "znać", "chciałem": how people talk, not what about. Told by the Polish letters of the
-    // usual spelling, so "problem", "golem" and "epic" are not taken for verbs.
-    private static bool IsVerbForm(string spelling) => VerbEndings.Any(e => spelling.EndsWith(e, StringComparison.Ordinal));
+    // "znać", "dostał", "dajcie", "chodzi": how people talk, not what about. The endings with a
+    // Polish letter are told by the usual spelling, so "problem" and "golem" are no verbs. The
+    // rest would take "finał", "kanał" and "świecie" with them, so there an ending counts only
+    // when the server has used another form of the same verb too: "dostal" next to "dostac",
+    // "robicie" next to "robi", "chodzi" next to "chodzic".
+    private bool IsVerbForm(string folded, string spelling)
+    {
+        if (VerbEndings.Any(e => spelling.Length >= e.MinLength && spelling.EndsWith(e.Ending, StringComparison.Ordinal)))
+            return true;
+
+        // Nothing but a past tense ends like "widzieliście", whatever the verb does to its stem
+        // ("wziąć" -> "wzięliście"). Nothing but a list: "na playliście" next to "playlista".
+        var known = _data.Corpus.Words;
+        foreach (var ending in PluralPastEndings)
+        {
+            if (folded.Length - ending.Length >= 2 && folded.EndsWith(ending, StringComparison.Ordinal))
+                return ending != "liscie" || !known.ContainsKey(folded[..^4] + "sta");
+        }
+
+        foreach (var ending in PastEndings)
+        {
+            if (folded.Length - ending.Length < 3 || !folded.EndsWith(ending, StringComparison.Ordinal))
+                continue;
+
+            // "dostal" -> "dostac"; "widzial" -> "widziec", "chcial" -> "chciec".
+            var stem = folded[..^ending.Length];
+            var softened = stem.EndsWith("ia", StringComparison.Ordinal) ? stem[..^1] + "e" : null;
+            if (known.ContainsKey(stem + "c") || (softened is not null && known.ContainsKey(softened + "c")))
+                return true;
+
+            // "zepsuł" next to "zepsuli" or "zepsuło", "widział" next to "widzieli". Only where
+            // the usual spelling has the "ł": "serial" next to "seriali" is a noun.
+            if (ending == "l" && spelling.EndsWith('ł')
+                && (known.ContainsKey(stem + "li") || known.ContainsKey(stem + "lo") || (softened is not null && known.ContainsKey(softened + "li"))))
+                return true;
+        }
+
+        if (folded.Length < 5)
+            return false;
+
+        // "słuchajcie": nothing but an imperative ends this way. "robicie" -> "robi": the plain "cie"
+        // is also "świecie" and "zdjęcie", so it takes the verb it would come from.
+        if (folded.EndsWith("jcie", StringComparison.Ordinal))
+            return true;
+
+        if (folded.Length >= 6 && folded.EndsWith("cie", StringComparison.Ordinal)
+            && (known.ContainsKey(folded[..^3]) || WrappedText.IsStopWord(folded[..^3])))
+            return true;
+
+        // "zgadzam" -> "zgadza". The short ones never get here: "spam" next to "spać" stays.
+        if (folded.EndsWith("am", StringComparison.Ordinal) && (known.ContainsKey(folded[..^1]) || known.ContainsKey(folded[..^1] + "c")))
+            return true;
+
+        // "robię" -> "robić", "myślę" -> "myśleć", "liczę" -> "liczyć", "widzę" -> "widzieć".
+        // "ładowarkę" has no such verb.
+        if (spelling.EndsWith('ę') && FirstPersonOf.Any(e => known.ContainsKey(folded[..^1] + e)))
+            return true;
+
+        // An infinitive typed without "ć": "robic" next to "robil".
+        var last = folded[^1];
+        if (last == 'c' && (known.ContainsKey(folded[..^1] + "l") || known.ContainsKey(folded[..^1] + "la") || known.ContainsKey(folded[..^1] + "lem")))
+            return true;
+
+        // "chodzi" -> "chodzic", "widzi" -> "widziec", "zalezy" -> "zalezec".
+        return last is 'i' or 'y'
+            && (known.ContainsKey(folded + "c") || known.ContainsKey(folded + "ec") || known.ContainsKey(folded[..^1] + "ec"));
+    }
 
     // "kuby", "kubie", "wiktorowi": a name stem with an ending of a few letters.
     private bool IsName(string word) =>
@@ -270,7 +368,6 @@ internal sealed class WrappedTextStats
         var top = text
             .Where(m => m.Text.Folded.Length <= 5
                 && _slice.Quotable(m)
-                && !WrappedText.IsSensitive(m.Text.Folded)
                 && !m.Text.Folded.Any(WrappedText.IsSlur)
                 && m.Text.Folded.Any(t => !WrappedCorpus.IsLaughWord(t))
                 && (m.Text.Folded.Length >= 2 || !WrappedText.IsStopWord(m.Text.Folded[0])))
@@ -320,8 +417,7 @@ internal sealed class WrappedTextStats
         {
             var text = message.Text;
             if (!WrappedCorpus.Counts(message) || text.Folded.Length is < 4 or > 25 || text.Plain.Length > 160
-                || text.HasLink || text.HasMention || !_slice.Quotable(message)
-                || WrappedText.IsSensitive(text.Folded) || text.Folded.Any(WrappedText.IsSlur))
+                || text.HasLink || text.HasMention || !_slice.Quotable(message) || text.Folded.Any(WrappedText.IsSlur))
                 continue;
 
             double sum = 0;
@@ -553,7 +649,7 @@ internal sealed class WrappedTextStats
         return new WrappedSwearsDto(
             own.Total,
             Math.Round(own.Per100, 1),
-            own.Total == 0 ? 0 : WrappedSlice.Rank(ranked, userId),
+            own.Total == 0 ? 0 : _slice.Rank(ranked, userId),
             ranked.Count,
             [.. own.Roots.OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Select(r => new WrappedLabelCountDto(RootLabels[r.Key], r.Value))],
             own.Forms.Count,
@@ -682,7 +778,7 @@ internal sealed class WrappedTextStats
     public WrappedPersonValueDto? Monologue()
     {
         var top = _styles.Value
-            .Where(s => s.Value.MonologueMessages >= 6)
+            .Where(s => s.Value.MonologueMessages >= 6 && _data.IsPresentable(s.Key))
             .OrderByDescending(s => s.Value.MonologueMessages)
             .ThenBy(s => s.Value.MonologueAtUtc)
             .FirstOrDefault();
@@ -828,7 +924,7 @@ internal sealed class WrappedTextStats
         // A year of a few thousand words cannot ask for ten messages.
         var minMessages = (int)Math.Clamp(corpus.Total / 1500, 6, 10);
         var ranked = corpus.Words
-            .Where(w => w.Value >= minMessages && corpus.AuthorsOf[w.Key].Count >= 3 && Topical(w.Key))
+            .Where(w => w.Value >= minMessages && corpus.AuthorsOf[w.Key].Count >= 3 && Topical(w.Key) && !NotTopics.Contains(w.Key))
             .Where(w => corpus.AuthorsOf[w.Key].Max(a => corpus.ByAuthor[a][w.Key]) <= 0.5 * w.Value)
             .Select(w => (
                 Word: w.Key,
@@ -845,7 +941,7 @@ internal sealed class WrappedTextStats
         foreach (var candidate in ranked)
         {
             var spelling = Spelling(candidate.Word, _slice.Messages);
-            if (IsVerbForm(spelling) || !stems.Add(WrappedText.Stem(candidate.Word)))
+            if (IsVerbForm(candidate.Word, spelling) || !stems.Add(WrappedText.Stem(candidate.Word)))
                 continue;
 
             if (best.Word is null)
@@ -880,7 +976,7 @@ internal sealed class WrappedTextStats
                 continue;
 
             candidates.AddRange(own.Words
-                .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && Topical(w.Key))
+                .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && Topical(w.Key) && !NotTopics.Contains(w.Key))
                 .Select(w => (
                     month.Key,
                     w.Key,
@@ -895,7 +991,7 @@ internal sealed class WrappedTextStats
                 continue;
 
             var spelling = Spelling(word, _slice.Messages.Where(m => m.Local.Month == month));
-            if (IsVerbForm(spelling))
+            if (IsVerbForm(word, spelling))
                 continue;
 
             taken.Add(WrappedText.Stem(word));
@@ -924,9 +1020,10 @@ internal sealed class WrappedTextStats
             .Where(w => w.Z >= Significant)
             .OrderByDescending(w => w.Z)
             .ThenBy(w => w.Word, StringComparer.Ordinal)
-            .Where(w => stems.Add(WrappedText.Stem(w.Word)))
+            .Select(w => (w.Word, Spelling: Spelling(w.Word, messages)))
+            .Where(w => !IsVerbForm(w.Word, w.Spelling) && stems.Add(WrappedText.Stem(w.Word)))
             .Take(take)
-            .Select(w => Spelling(w.Word, messages))];
+            .Select(w => w.Spelling)];
     }
 
     // The way people most often type a folded word.

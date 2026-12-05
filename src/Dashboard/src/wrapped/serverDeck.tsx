@@ -4,7 +4,7 @@
 import type { CSSProperties } from 'react'
 import { Columns, Duo, FactionYears, Heat, Lanes, Parliament, Seismograph, Timeline } from './charts'
 import { RECORD, SERVER_RHYTHM, factionName, verdictLine } from './copy'
-import { asOf, channelByName, channelLabel, compact, growth, periodName, sinceNote, spec, tadeusz } from './deckShared'
+import { asOf, channelByName, channelLabel, compact, era, growth, periodName, sinceNote, spec, tadeusz } from './deckShared'
 import {
   MONTHS,
   MONTHS_SHORT,
@@ -15,6 +15,7 @@ import {
   count,
   dec,
   duration,
+  fromPeople,
   hourLabel,
   hours,
   hoursValue,
@@ -212,12 +213,12 @@ function session(d: WrappedServer): SlideSpec | null {
     'tang',
     11,
     <>
-      <Kicker>Sesja {d.period.year === null ? 'wszech czasów' : 'roku'}</Kicker>
+      <Kicker>Sesja {era(d)}</Kicker>
       <h2 className="wr-h">{duration(length)} gadania bez dłuższej przerwy.</h2>
       <div className="wr-air" />
       <Seismograph series={s.series} startUtc={s.startUtc} endUtc={s.endUtc} />
       <p className="wr-unit">
-        {utcDay(s.startUtc, d.period.year === null)}: {count(s.messages, N.message)}, {count(s.people.length, N.person)},{' '}
+        {utcDay(s.startUtc, d.period.year === null)}: {count(s.messages, N.message)}, {count(s.authors, N.person)},{' '}
         {channelByName(s.topChannel, d.channels)}
       </p>
       {s.words.length > 0 && (
@@ -469,7 +470,7 @@ function words(d: WrappedServer): SlideSpec | null {
       {w.wordOfYear !== null && <Big text={w.wordOfYear} />}
       {w.wordOfYear !== null && (
         <p className="wr-unit">
-          {inMessages(w.wordOfYearMessages)}, od {count(w.wordOfYearAuthors, N.person)}.{!all && ' Żaden inny rok tak tego nie wałkował.'}
+          {inMessages(w.wordOfYearMessages)}, {fromPeople(w.wordOfYearAuthors)}.{!all && ' Żaden inny rok tak tego nie wałkował.'}
         </p>
       )}
       {w.wordOfYear !== null && w.wordOfYearRunnersUp.length > 0 && (
@@ -664,7 +665,7 @@ function hit(d: WrappedServer): SlideSpec | null {
     'lilac',
     10,
     <>
-      <Kicker>Hit {d.period.year === null ? 'wszech czasów' : 'roku'}</Kicker>
+      <Kicker>Hit {era(d)}</Kicker>
       <h2 className="wr-h">{picture ? 'Ten mem zebrał cały serwer.' : 'Ta wiadomość zebrała cały serwer.'}</h2>
       <div className="wr-air" />
       <QuoteCard quote={d.hit} guildId={d.guild.id} channels={d.channels} withYear={d.period.year === null} />
@@ -682,7 +683,7 @@ function duos(d: WrappedServer): SlideSpec | null {
     'mint',
     10,
     <>
-      <Kicker>Duety {d.period.year === null ? 'wszech czasów' : 'roku'}</Kicker>
+      <Kicker>Duety {era(d)}</Kicker>
       <h2 className="wr-h">Papużki nierozłączki.</h2>
       <p className="wr-p">Pary, które wybierają siebie nawzajem: w odpowiedziach, reakcjach i na głosowym.</p>
       <div className="wr-fill">
@@ -718,7 +719,9 @@ function rally(d: WrappedServer): SlideSpec | null {
     'lilac',
     10,
     <>
-      <Kicker>{r !== null ? 'Ping-pong roku' : 'Monolog roku'}</Kicker>
+      <Kicker>
+        {r !== null ? 'Ping-pong' : 'Monolog'} {era(d)}
+      </Kicker>
       <div className="wr-air" />
       {r !== null && <Big value={r.turns} />}
       {r !== null && (
@@ -742,7 +745,9 @@ function rally(d: WrappedServer): SlideSpec | null {
       {m !== null && (
         <div className="wr-record">
           <b>{nf(m.value)}</b>
-          <span>Monolog roku: {m.member.name}</span>
+          <span>
+            Monolog {era(d)}: {m.member.name}
+          </span>
           <small>wiadomości pod rząd. Nikt nie przerwał, nikt nie śmiał.</small>
         </div>
       )}
@@ -771,7 +776,7 @@ function voice(d: WrappedServer): SlideSpec | null {
       {g !== null && (
         <div>
           <p className="wr-note" style={{ marginBottom: '0.45em' }}>
-            Największa posiadówka: {count(g.people.length, N.person)} naraz, {utcDay(g.atUtc)}, {g.channelName}
+            Największa posiadówka: {count(g.size, N.person)} naraz, {utcDay(g.atUtc)}, {g.channelName}
           </p>
           <Avatars members={g.people} max={9} size="1.9em" />
         </div>
@@ -812,7 +817,7 @@ function night(d: WrappedServer): SlideSpec | null {
     11,
     <>
       <Since text={sinceNote(d.period, d.period.voiceTrackedFromUtc)} />
-      <Kicker>Noc {all ? 'wszech czasów' : 'roku'} na głosowym</Kicker>
+      <Kicker>Noc {era(d)} na głosowym</Kicker>
       <h2 className="wr-h">
         {utcDay(n.startUtc, all)}: {n.peak >= 2 ? `${count(n.peak, N.person)} naraz.` : `${hours(n.personHours)} na głosowym.`}
       </h2>
@@ -848,7 +853,9 @@ function games(d: WrappedServer): SlideSpec | null {
     <>
       <Since text={sinceNote(d.period, d.period.presenceTrackedFromUtc)} />
       <Kicker>Gry</Kicker>
-      <h2 className="wr-h">Gra roku: {clip(top.name, 24)}.</h2>
+      <h2 className="wr-h">
+        Gra {era(d)}: {clip(top.name, 24)}.
+      </h2>
       <p className="wr-p">
         {count(top.players, N.player)}, {hours(top.hours)}. Nikt się nie umawiał, wszyscy tam byli.
       </p>
@@ -866,7 +873,7 @@ function games(d: WrappedServer): SlideSpec | null {
       {squad !== null && (
         <div>
           <p className="wr-note" style={{ marginBottom: '0.45em' }}>
-            Pełny skład: {count(squad.players.length, N.person)} naraz w {clip(squad.game, 22)}, {utcDay(squad.atUtc)}
+            Pełny skład: {count(squad.size, N.person)} naraz w {clip(squad.game, 22)}, {utcDay(squad.atUtc)}
           </p>
           <Avatars members={squad.players} max={8} size="1.9em" />
         </div>
@@ -902,7 +909,7 @@ function memes(d: WrappedServer): SlideSpec | null {
       {m.top !== null && m.top.memeAttachmentId !== null ? <MemeImage attachmentId={m.top.memeAttachmentId} /> : <div className="wr-grow" />}
       {m.top !== null && (
         <p className="wr-p">
-          Mem roku: <Person member={m.top.author} size="1.4em" />, {count(m.top.reactors, N.person)} z reakcją.
+          Mem {era(d)}: <Person member={m.top.author} size="1.4em" />, {count(m.top.reactors, N.person)} z reakcją.
         </p>
       )}
       {tags.length > 0 && (
@@ -1000,7 +1007,9 @@ function gala(d: WrappedServer): SlideSpec[] {
 function outro(d: WrappedServer): SlideSpec {
   const v = d.volume
   const nextYear = d.period.year === null ? null : d.period.year + 1
+  // The directory is everybody who wrote, reacted or sat on voice; an award takes a bit more.
   const audience = d.members.filter((entry) => entry.awardTitle === null).length
+  const cast = d.members.length - audience
   return spec(
     'outro',
     'finale',
@@ -1013,7 +1022,7 @@ function outro(d: WrappedServer): SlideSpec {
       <p className="wr-unit">{nextYear !== null ? `Widzimy się w ${nextYear}. Ja zostaję na warcie.` : 'Ja zostaję na warcie.'}</p>
       <p className="wr-p">
         Reżyseria, scenariusz, montaż i catering: Wojtuś.
-        {audience > 0 && ` Oraz ${count(audience, N.person)} na widowni. Bez widowni nie ma kina.`}
+        {cast > 0 && audience > 0 && ` W obsadzie: ${count(cast, N.person)} z nagrodą. Na widowni: ${count(audience, N.person)}. Bez widowni nie ma kina.`}
       </p>
       <div className="wr-grow" />
       <Facts

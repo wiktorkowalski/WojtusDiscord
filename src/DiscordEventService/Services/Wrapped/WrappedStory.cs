@@ -63,7 +63,7 @@ internal sealed class WrappedStory
             Section("rhythm", () => _messages.Rhythm(null)),
             Section("session", _social.Session),
             List("channels", () => _messages.Channels(null)),
-            [.. _messages.Counts.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Take(10).Select(c => new WrappedPersonValueDto(_slice.Member(c.Key), c.Value))],
+            _slice.Top(_messages.Counts, 10),
             Section("words", _text.ServerWords),
             Section("laughs", _text.Parliament),
             Section("reactions", _social.ServerReactions),

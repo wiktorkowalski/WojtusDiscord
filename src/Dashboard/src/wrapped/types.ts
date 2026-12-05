@@ -379,6 +379,8 @@ export interface WrappedSession {
   startUtc: string
   endUtc: string
   messages: number
+  // Everybody who wrote in it; `people` are the ones who wrote the most, by name.
+  authors: number
   people: WrappedPersonValue[]
   topChannel: string
   words: string[]
@@ -439,6 +441,8 @@ export interface WrappedVoiceNight {
 export interface WrappedGathering {
   atUtc: string
   channelName: string
+  // How many sat there at once; `people` are the ones of them a slide can name.
+  size: number
   people: WrappedMember[]
 }
 
@@ -496,6 +500,8 @@ export interface WrappedGames {
 export interface WrappedSquad {
   game: string
   atUtc: string
+  // How many played at once; `players` are the ones of them a slide can name.
+  size: number
   players: WrappedMember[]
 }
 

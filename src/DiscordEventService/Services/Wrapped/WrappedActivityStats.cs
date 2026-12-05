@@ -41,6 +41,7 @@ internal sealed partial class WrappedActivityStats
     {
         ["legends of idleon mmo"] = "idleon",
         ["tmodloader"] = "terraria",
+        ["bg3"] = "baldur s gate 3",
     };
 
     private static readonly Dictionary<string, string> RomanNumerals = new()
@@ -219,6 +220,7 @@ internal sealed partial class WrappedActivityStats
         var company = _together.Value.Pairs
             .Where(p => p.Key.First == userId || p.Key.Second == userId)
             .Select(p => (Other: p.Key.First == userId ? p.Key.Second : p.Key.First, p.Key.Game, Seconds: p.Value))
+            .Where(p => _slice.Data.IsPresentable(p.Other))
             .GroupBy(p => p.Other)
             .Select(g => (Other: g.Key, Seconds: g.Sum(p => p.Seconds), Game: g.OrderByDescending(p => p.Seconds).ThenBy(p => p.Game, StringComparer.Ordinal).First().Game))
             .Where(c => c.Seconds >= 3 * 3600)
@@ -268,15 +270,18 @@ internal sealed partial class WrappedActivityStats
             .ToList();
 
         var byPlayer = played.GroupBy(t => t.Key.UserId).ToDictionary(g => g.Key, g => g.Sum(t => t.Value.ActiveSeconds));
-        var top = byPlayer.OrderByDescending(p => p.Value).ThenBy(p => p.Key).First();
         var squad = _together.Value.Squad;
         return new WrappedServerGamesDto(
             WrappedSlice.Hours(active),
             games.Count,
             byPlayer.Count(p => p.Value >= 7200),
             [.. games.Take(5).Select(g => GameDto(g.Game, g.Tally, g.Fans))],
-            squad is null ? null : new WrappedSquadDto(_names.Value[squad.Game], squad.AtUtc, [.. squad.Players.Select(_slice.Member)]),
-            new WrappedPersonValueDto(_slice.Member(top.Key), WrappedSlice.Hours(top.Value)));
+            squad is null
+                ? null
+                : new WrappedSquadDto(
+                    _names.Value[squad.Game], squad.AtUtc, squad.Players.Length,
+                    [.. squad.Players.Where(_slice.Data.IsPresentable).Select(_slice.Member)]),
+            _slice.Top(byPlayer, 1, WrappedSlice.Hours).FirstOrDefault());
     }
 
     // The member's main game with their share of everybody's hours in it, for the awards.
@@ -318,15 +323,12 @@ internal sealed partial class WrappedActivityStats
             sessions.Count,
             WrappedSlice.Hours(sessions.Max(s => s.Seconds)),
             (int)Math.Round(seconds / TrackSeconds / 10) * 10,
-            WrappedSlice.Rank(_listening.Value, userId),
+            _slice.Rank(_listening.Value, userId),
             _listening.Value.Count);
     }
 
-    public WrappedPersonValueDto? TopListener()
-    {
-        var top = _listening.Value.OrderByDescending(l => l.Value).ThenBy(l => l.Key).FirstOrDefault();
-        return top.Value >= 5 * 3600 ? new WrappedPersonValueDto(_slice.Member(top.Key), WrappedSlice.Hours(top.Value)) : null;
-    }
+    public WrappedPersonValueDto? TopListener() =>
+        _slice.Top(_listening.Value.Where(l => l.Value >= 5 * 3600), 1, WrappedSlice.Hours).FirstOrDefault();
 
     public double ListeningSeconds(ulong userId) => _listening.Value.GetValueOrDefault(userId);
 

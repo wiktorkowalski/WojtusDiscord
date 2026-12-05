@@ -98,7 +98,7 @@ export const LOYALTY: Record<WrappedLoyalty, Line> = {
 export const DEVICE: Record<WrappedDeviceLabel, Line> = {
   phone: { title: 'Kciuki ze Stali', line: 'Głównie z telefonu.' },
   desktop: { title: 'Stacjonarka', line: 'Głównie z komputera. Fotel pamięta wszystko.' },
-  both: { title: 'Dwa Ekrany', line: 'Telefon i komputer po równo. Nie uciekniesz sam sobie.' },
+  both: { title: 'Dwa Ekrany', line: 'Komputer i telefon naraz. Nie uciekniesz sam sobie.' },
   browser: { title: 'Karta w Przeglądarce', line: 'Discord w zakładce, między mailem a kotami.' },
 }
 

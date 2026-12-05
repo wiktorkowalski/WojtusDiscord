@@ -1,4 +1,7 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using DiscordEventService.Data.Entities.Core;
+using DiscordEventService.Dtos;
 using DiscordEventService.Services.Wrapped;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -15,6 +18,16 @@ public sealed class WrappedCalculatorTests
     private const ulong Dan = 4;
     private const ulong Ewa = 5;
     private const ulong General = 100;
+    private const ulong Memes = 101;
+    private const ulong VoiceRoom = 200;
+
+    // An account that is ahead of everybody in everything (WithALeader). Its id is long enough to
+    // be found in a story's JSON without matching a count or a date.
+    private const ulong Zed = 987_654_321_987;
+    private const string ZedNick = "Stary Zed";
+
+    // Polish letters as they are, so a name can be searched for in the JSON.
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     [Theory]
     [InlineData("HELLDIVERS™ 2", "Helldivers 2")]
@@ -32,6 +45,7 @@ public sealed class WrappedCalculatorTests
     [InlineData("Lunar Client", "minecraft")]
     [InlineData("Legends of Idleon MMO", "IdleOn")]
     [InlineData("tModLoader", "Terraria")]
+    [InlineData("bg3", "Baldur's Gate III")]
     public void GameKey_ClientAdditionsNumbersAndEditions_AreOneGame(string one, string other) =>
         Assert.Equal(WrappedActivityStats.Key(one), WrappedActivityStats.Key(other));
 
@@ -98,16 +112,7 @@ public sealed class WrappedCalculatorTests
     [Fact]
     public void ServerWords_TheWordOfTheYear_IsATopicOfThisYear_NotAnInfinitive()
     {
-        var data = People(new WrappedTestData());
-        ulong[] authors = [Ala, Bob, Cyd, Dan];
-
-        // A thousand ordinary messages last year, two hundred this year: the same filler in both.
-        var last = WrappedTestData.Local(2025, 2, 1);
-        for (var i = 0; i < 1000; i++)
-            data.Message(authors[i % 4], General, last.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
-        var now = WrappedTestData.Local(2026, 2, 1);
-        for (var i = 0; i < 200; i++)
-            data.Message(authors[i % 4], General, now.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+        var (data, authors, _, now) = TwoYearsOfFiller();
 
         // This year's own: an infinitive from four people, and two topics from three people each.
         for (var i = 0; i < 12; i++)
@@ -129,6 +134,95 @@ public sealed class WrappedCalculatorTests
         var all = data.For(WrappedTestData.AllTime).Text.ServerWords();
         Assert.Null(all?.WordOfYear);
         Assert.Empty(all?.WordOfYearRunnersUp ?? []);
+    }
+
+    // The year's most typical word is how people talked, not what about: a verb form, told by
+    // another form of the same verb the server has used (otherForm, once, last year), or a word
+    // for when and how. The topic behind it wins.
+    [Theory]
+    [InlineData("dostał", "dostać")]
+    [InlineData("dostal", "dostac")]
+    [InlineData("widziala", "widziec")]
+    [InlineData("zrobili", "zrobić")]
+    [InlineData("oddajcie", null)]
+    [InlineData("robicie", "robi")]
+    [InlineData("widzieliście", null)]
+    [InlineData("wzielyscie", null)]
+    [InlineData("zrobilismy", null)]
+    [InlineData("zniszczył", null)]
+    [InlineData("skończyło", null)]
+    [InlineData("ogarnął", null)]
+    [InlineData("zaczęli", null)]
+    [InlineData("zepsuł", "zepsuli")]
+    [InlineData("widział", "widzieli")]
+    [InlineData("zgadzam", "zgadza")]
+    [InlineData("spóźnię", "spóźnić")]
+    [InlineData("liczę", "liczyć")]
+    [InlineData("robic", "robil")]
+    [InlineData("chodzi", "chodzić")]
+    [InlineData("słyszy", "słyszeć")]
+    [InlineData("ostatnio", null)]
+    [InlineData("normalnie", null)]
+    public void ServerWords_AVerbFormOrAFillerWord_IsNotTheWordOfTheYear(string howPeopleTalk, string? otherForm)
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        if (otherForm is not null)
+            data.Message(Ala, General, last.AddMinutes(7), $"{otherForm} to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), $"{howPeopleTalk} to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal("rollback", words?.WordOfYear);
+        Assert.Empty(words?.WordOfYearRunnersUp ?? []);
+    }
+
+    // The other side of the same rule: an ending is not enough. "finał" is no past tense, "świecie"
+    // no imperative and "mody" no present tense, as long as the server never used such a verb.
+    // "playliście" is where a "playlista" (said once, last year) is, not what somebody did, and
+    // "seriali" is many of a "serial", not what they did.
+    [Theory]
+    [InlineData("finał", null)]
+    [InlineData("kanal", null)]
+    [InlineData("świecie", null)]
+    [InlineData("mody", null)]
+    [InlineData("pomoc", null)]
+    [InlineData("playliście", "playlista")]
+    [InlineData("serial", "seriali")]
+    [InlineData("tytuł", "tytuły")]
+    [InlineData("spam", "spać")]
+    [InlineData("ładowarkę", "ładowarka")]
+    public void ServerWords_ANounThatOnlyEndsLikeAVerb_CanBeTheWordOfTheYear(string noun, string? otherForm)
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        if (otherForm is not null)
+            data.Message(Ala, General, last.AddMinutes(7), $"{otherForm} to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), $"{noun} to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal(noun, words?.WordOfYear);
+        Assert.Equal(["rollback"], words?.WordOfYearRunnersUp);
+    }
+
+    // A thousand ordinary messages last year and two hundred this year, the same filler in both:
+    // what a test adds on top is the only thing one year has more of than the other.
+    private static (WrappedTestData Data, ulong[] Authors, DateTime LastYear, DateTime ThisYear) TwoYearsOfFiller()
+    {
+        var data = People(new WrappedTestData());
+        ulong[] authors = [Ala, Bob, Cyd, Dan];
+        var last = WrappedTestData.Local(2025, 2, 1);
+        for (var i = 0; i < 1000; i++)
+            data.Message(authors[i % 4], General, last.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+        var now = WrappedTestData.Local(2026, 2, 1);
+        for (var i = 0; i < 200; i++)
+            data.Message(authors[i % 4], General, now.AddHours(i * 6), $"lorem{i % 40} ipsum{i % 35} dolor{i % 30}");
+        return (data, authors, last, now);
     }
 
     [Fact]
@@ -162,11 +256,136 @@ public sealed class WrappedCalculatorTests
         var story = new WrappedStory(data.Build(), WrappedTestData.Year(2026), errors);
 
         Assert.Equal(100, story.Server.Volume.Messages);
+        Assert.Equal(2, story.Server.Volume.Authors);
         Assert.DoesNotContain(story.Server.Members, m => m.Member.Id == Ghost);
         Assert.DoesNotContain(story.Server.Awards, a => a.Member.Id == Ghost);
+        Assert.Equal([Ala], story.Server.TopAuthors.Select(a => a.Member.Id));
         Assert.Null(story.Personal(Ghost));
-        Assert.NotNull(story.Personal(Ala));
+
+        // Ala is first among the people a list names, out of the two who wrote.
+        var ala = story.Personal(Ala);
+        Assert.NotNull(ala);
+        Assert.Equal((1, 2), (ala.Volume!.Rank, ala.Volume.Authors));
         Assert.Empty(errors.Entries);
+    }
+
+    // The same server twice: once the account ahead of everybody is alive, once it is deleted.
+    // Alive it holds every place a slide shows, which is what makes the second half a proof:
+    // deleted, it is on no list and in no quote, and the totals do not move.
+    [Fact]
+    public void Story_TheAccountAheadOfEverybody_HoldsEveryPlace_AndNoneOnceItIsDeleted()
+    {
+        var errors = new ErrorLog();
+        var alive = new WrappedStory(WithALeader("zed"), WrappedTestData.Year(2026), errors);
+        var deleted = new WrappedStory(WithALeader("deleted_user_0f0dc4c26c8c"), WrappedTestData.Year(2026), errors);
+
+        var server = alive.Server;
+        Assert.Equal(Zed, server.TopAuthors[0].Member.Id);
+        Assert.Equal(Zed, server.History!.Years[^1].TopAuthor!.Id);
+        Assert.Equal(Zed, server.Session!.People[0].Member.Id);
+        Assert.Equal(Zed, server.Monologue!.Member.Id);
+        Assert.Contains(Zed, new[] { server.Rally!.First.Id, server.Rally.Second.Id });
+        Assert.Equal(Zed, server.Hit!.Author.Id);
+        Assert.Equal(Zed, server.Reactions!.TopGivers[0].Member.Id);
+        Assert.Equal(Zed, server.Reactions.TopReceivers[0].Member.Id);
+        Assert.Equal(Zed, server.Reactions.Funniest!.Member.Id);
+        Assert.Equal(Zed, server.Reactions.FastestFinger!.Member.Id);
+        Assert.Equal(Zed, server.Voice!.TopPeople[0].Member.Id);
+        Assert.Equal(Zed, server.Voice.LongestSitting!.Member.Id);
+        Assert.Contains(Zed, new[] { server.Voice.TopPair!.First.Id, server.Voice.TopPair.Second.Id });
+        Assert.Contains(server.Voice.BiggestGathering!.People, p => p.Id == Zed);
+        Assert.Contains(server.Voice.Night!.Lanes, l => l.Member.Id == Zed);
+        Assert.Contains(server.Voice.Ritual!.Regulars, p => p.Id == Zed);
+        Assert.Equal(Zed, server.Games!.TopPlayer!.Member.Id);
+        Assert.Contains(server.Games.Squad!.Players, p => p.Id == Zed);
+        Assert.Equal(Zed, server.TopListener!.Member.Id);
+        Assert.Equal(Zed, server.Memes!.TopPosters[0].Member.Id);
+        Assert.Equal(Zed, server.Memes.Top!.Author.Id);
+        Assert.Equal(Zed, server.Bot!.TopAsker!.Member.Id);
+        Assert.Equal(["flood", "reactors", "season"], server.Records.Where(r => r.Member?.Id == Zed).Select(r => r.Kind).Order());
+        Assert.Contains(server.Members, m => m.Member.Id == Zed);
+        Assert.Contains(server.Awards, a => a.Member.Id == Zed);
+
+        var ala = alive.Personal(Ala)!;
+        Assert.Equal(Zed, ala.Reactions!.Fan!.Member.Id);
+        Assert.Equal(Zed, ala.Reactions.Idol!.Member.Id);
+        Assert.Equal(Zed, ala.Conversations!.Summoned!.Id);
+        Assert.Equal(Zed, ala.Conversations.FastestResponder!.Member.Id);
+        Assert.NotNull(ala.Conversations.Rally);
+        Assert.Equal(Zed, ala.Voice!.Partner!.Member.Id);
+        Assert.Contains(ala.Voice.Longest!.With, m => m.Id == Zed);
+        Assert.Equal(Zed, ala.Games!.CoPlayer!.Member.Id);
+        Assert.Equal(Zed, ala.Quirks.MostMentioned!.Member.Id);
+        Assert.Contains(ala.People!.Orbit, b => b.Member.Id == Zed);
+        Assert.Equal($"@{ZedNick} chodź na valheim, runda 0", ala.Hit!.Content);
+        Assert.Equal(2, ala.Volume!.Rank);
+
+        // Deleted: not an id, not a name, not even the stand-in, in the server story or in anybody's.
+        var ghostless = deleted.Server;
+        string[] traces = [Zed.ToString(System.Globalization.CultureInfo.InvariantCulture), ZedNick, "deleted_user", WrappedSlice.DeletedAccount];
+        Assert.Contains(traces[0], JsonSerializer.Serialize(server, Readable));
+        foreach (var json in new[] { JsonSerializer.Serialize(ghostless, Readable) }
+            .Concat(new[] { Ala, Bob, Cyd, Dan, Ewa }.Select(id => JsonSerializer.Serialize(deleted.Personal(id), Readable))))
+        {
+            foreach (var trace in traces)
+                Assert.DoesNotContain(trace, json);
+        }
+
+        Assert.Null(deleted.Personal(Zed));
+        Assert.Null(ghostless.Rally);
+        Assert.Equal([Dan], ghostless.Voice!.Ritual!.Regulars.Select(p => p.Id));
+        Assert.Equal("@ktoś chodź na valheim, runda 0", ghostless.Hit!.Content);
+        Assert.Equal(1, deleted.Personal(Ala)!.Volume!.Rank);
+
+        // What is counted stays counted: the volume, the people in the session and on voice.
+        Assert.Equal(server.Volume, ghostless.Volume);
+        Assert.Equal(server.Session.Authors, ghostless.Session!.Authors);
+        Assert.Equal(server.Session.Messages, ghostless.Session.Messages);
+        Assert.Equal(server.Voice.People, ghostless.Voice!.People);
+        Assert.Equal(server.Voice.PersonHours, ghostless.Voice.PersonHours);
+        Assert.Equal(4, ghostless.Voice.BiggestGathering!.Size);
+        Assert.Equal(3, ghostless.Voice.BiggestGathering.People.Count);
+        Assert.Equal(server.Voice.Night.Peak, ghostless.Voice.Night!.Peak);
+        Assert.Equal(server.Games.ActiveHours, ghostless.Games!.ActiveHours);
+        Assert.Equal((3, 2), (ghostless.Games.Squad!.Size, ghostless.Games.Squad.Players.Count));
+        Assert.Equal(server.Memes.Posted, ghostless.Memes!.Posted);
+        Assert.Equal(server.Reactions.Total, ghostless.Reactions!.Total);
+        Assert.Equal(alive.Personal(Ala)!.Volume!.Authors, deleted.Personal(Ala)!.Volume!.Authors);
+
+        Assert.Empty(errors.Entries);
+    }
+
+    // A fact that has an author keeps the fact and loses the name: the first message of the
+    // server was written by an account that is gone.
+    [Fact]
+    public void Milestones_TheMessageOfADeletedAccount_KeepsItsNumber_WithoutANameOrAQuote()
+    {
+        var story = new WrappedStory(WithALeader("deleted_user_0f0dc4c26c8c"), WrappedTestData.Year(2025), new ErrorLog());
+
+        var first = Assert.Single(story.Server.Milestones!.Reached, m => m.Number == 1);
+        Assert.Equal(new WrappedMemberDto(0, WrappedSlice.DeletedAccount, null), first.Author);
+        Assert.Null(first.Quote);
+    }
+
+    // No quote of a message with a word like "szpital", also when the message is a meme with a
+    // caption: Quotable is the one gate for every slide that shows somebody's words.
+    [Theory]
+    [InlineData("dziadek na rowerze", true)]
+    [InlineData("dziadek w szpitalu", false)]
+    public void Quotes_AMessageWithASensitiveWord_IsNeverShown(string caption, bool shown)
+    {
+        var data = Everything(People(new WrappedTestData()));
+        var meme = data.Message(Ala, Memes, WrappedTestData.Local(2026, 9, 1), caption, attachments: true);
+        data.Meme(meme, "hash-of-the-one");
+        foreach (var fan in new[] { Bob, Cyd, Dan, Ewa })
+            data.React(meme, fan, "😂", addedAtUtc: meme.CreatedAtUtc.AddSeconds(30));
+
+        var story = new WrappedStory(data.Build(), WrappedTestData.Year(2026), new ErrorLog());
+
+        Assert.Equal(shown, story.Server.Memes!.Top!.Content == caption);
+        Assert.Equal(shown, story.Server.Hit!.Content == caption);
+        Assert.Equal(shown, story.Personal(Ala)!.Hit!.Content == caption);
+        Assert.Equal(shown, story.Personal(Ala)!.Memes!.Top!.Content == caption);
     }
 
     [Fact]
@@ -191,53 +410,9 @@ public sealed class WrappedCalculatorTests
     [Fact]
     public void Story_ASmallServerWithALittleOfEverything_BuildsEverySectionWithoutAnError()
     {
-        var data = People(new WrappedTestData())
-            .Channel(101, "memy")
-            .Channel(200, "Gramy", Data.Entities.Core.ChannelType.Voice);
         ulong[] authors = [Ala, Bob, Cyd, Dan, Ewa];
-        string[] lines =
-        [
-            "siema, kto dzisiaj gra w valheim?", "xD dobre", "nie wiem, moze pozniej", "hahaha ale beka", "kurwa znowu rollback",
-            "ja bym zjadł pizzę", "idę spać, dobranoc", "ale to jest dobre https://example.com/a", "serio?", "no i co teraz...",
-        ];
-
-        foreach (var year in new[] { 2025, 2026 })
-        {
-            var start = WrappedTestData.Local(year, 1, 3, 19);
-            for (var i = 0; i < 400; i++)
-            {
-                var author = authors[(i * 7 + (i / 5)) % authors.Length];
-                var at = start.AddHours(i * 19).AddMinutes(i % 50);
-                var message = data.Message(author, i % 6 == 0 ? 101UL : General, at, lines[i % lines.Length], attachments: i % 6 == 0);
-                if (i % 3 == 0)
-                    data.React(message, authors[(i + 1) % authors.Length], "😂", addedAtUtc: at.AddSeconds(40));
-                if (i % 4 == 0)
-                    data.React(message, authors[(i + 2) % authors.Length], "kekw", emoteId: 777, addedAtUtc: at.AddSeconds(90));
-                if (i % 6 == 0)
-                    data.Meme(message, $"hash{i % 9}", ["drake"], ["praca"], "Shrek");
-                if (i % 10 == 0)
-                    data.Mention(message, authors[(i + 3) % authors.Length]).Edit(message, at.AddMinutes(2));
-            }
-        }
-
-        var evening = WrappedTestData.Local(2026, 3, 1, 20);
-        for (var day = 0; day < 40; day++)
-        {
-            var at = evening.AddDays(day * 3);
-            data.Voice(Ala, 200, at, at.AddHours(3)).Voice(Bob, 200, at.AddMinutes(10), at.AddHours(2), muted: day % 2 == 0);
-            if (day % 2 == 0)
-                data.Voice(Cyd, 200, at.AddMinutes(30), at.AddHours(4), streaming: true);
-            data.Activity(Ala, "Valheim", at, 3).Activity(Bob, "Valheim", at.AddMinutes(10), 2, activeHours: 1);
-            data.Activity(Cyd, "Spotify", at, 2, type: PresenceTimeline.Listening);
-        }
-
-        data.Device(Ala, 2026, 300, 40, 0, 320).Device(Bob, 2026, 10, 200, 5, 210)
-            .BotUsage(Ala, evening, Guid.NewGuid(), 0, 0.02).BotUsage(Bob, evening.AddDays(1), Guid.NewGuid(), 0, 0.5)
-            .NameChange(Dan, evening, "dan", "Dan the Man").PollVote(Ewa, evening)
-            .Typing(Ala, General, evening).Downtime(evening.AddDays(2), evening.AddDays(2).AddHours(5));
-
         var errors = new ErrorLog();
-        var built = data.Build();
+        var built = Everything(People(new WrappedTestData())).Build();
         foreach (var period in new[] { WrappedTestData.Year(2025), WrappedTestData.Year(2026), WrappedTestData.AllTime })
         {
             var story = new WrappedStory(built, period, errors);
@@ -254,6 +429,147 @@ public sealed class WrappedCalculatorTests
         }
 
         Assert.Empty(errors.Entries);
+    }
+
+    // Ala..Ewa over 2025 and 2026: messages in two channels with reactions, memes, mentions and
+    // edits, forty evenings on voice with a game and music, and the small things of the quirks slide.
+    // written: every message, for a test that wants to add to them.
+    private static WrappedTestData Everything(WrappedTestData data, List<WrappedMessage>? written = null)
+    {
+        data.Channel(Memes, "memy").Channel(VoiceRoom, "Gramy", ChannelType.Voice);
+        ulong[] authors = [Ala, Bob, Cyd, Dan, Ewa];
+        string[] lines =
+        [
+            "siema, kto dzisiaj gra w valheim?", "xD dobre", "nie wiem, moze pozniej", "hahaha ale beka", "kurwa znowu rollback",
+            "ja bym zjadł pizzę", "idę spać, dobranoc", "ale to jest dobre https://example.com/a", "serio?", "no i co teraz...",
+        ];
+
+        foreach (var year in new[] { 2025, 2026 })
+        {
+            var start = WrappedTestData.Local(year, 1, 3, 19);
+            for (var i = 0; i < 400; i++)
+            {
+                var author = authors[(i * 7 + (i / 5)) % authors.Length];
+                var at = start.AddHours(i * 19).AddMinutes(i % 50);
+                var message = data.Message(author, i % 6 == 0 ? Memes : General, at, lines[i % lines.Length], attachments: i % 6 == 0);
+                written?.Add(message);
+                if (i % 3 == 0)
+                    data.React(message, authors[(i + 1) % authors.Length], "😂", addedAtUtc: at.AddSeconds(40));
+                if (i % 4 == 0)
+                    data.React(message, authors[(i + 2) % authors.Length], "kekw", emoteId: 777, addedAtUtc: at.AddSeconds(90));
+                if (i % 6 == 0)
+                    data.Meme(message, $"hash{i % 9}", ["drake"], ["praca"], "Shrek");
+                if (i % 10 == 0)
+                    data.Mention(message, authors[(i + 3) % authors.Length]).Edit(message, at.AddMinutes(2));
+            }
+        }
+
+        var evening = WrappedTestData.Local(2026, 3, 1, 20);
+        for (var day = 0; day < 40; day++)
+        {
+            var at = evening.AddDays(day * 3);
+            data.Voice(Ala, VoiceRoom, at, at.AddHours(3)).Voice(Bob, VoiceRoom, at.AddMinutes(10), at.AddHours(2), muted: day % 2 == 0);
+            if (day % 2 == 0)
+                data.Voice(Cyd, VoiceRoom, at.AddMinutes(30), at.AddHours(4), streaming: true);
+            data.Activity(Ala, "Valheim", at, 3).Activity(Bob, "Valheim", at.AddMinutes(10), 2, activeHours: 1);
+            data.Activity(Cyd, "Spotify", at, 2, type: PresenceTimeline.Listening);
+        }
+
+        return data.Device(Ala, 2026, 300, 40, 0, 320).Device(Bob, 2026, 10, 200, 5, 210)
+            .BotUsage(Ala, evening, Guid.NewGuid(), 0, 0.02).BotUsage(Bob, evening.AddDays(1), Guid.NewGuid(), 0, 0.5)
+            .NameChange(Dan, evening, "dan", "Dan the Man").PollVote(Ewa, evening)
+            .Typing(Ala, General, evening).Downtime(evening.AddDays(2), evening.AddDays(2).AddHours(5));
+    }
+
+    // Everything, plus Zed, who is ahead of the five in all of it. username decides whether the
+    // account still exists; the nickname the server gave it stays either way, as it does in the
+    // bot's database.
+    private static WrappedDataset WithALeader(string username)
+    {
+        List<WrappedMessage> written = [];
+        var data = Everything(People(new WrappedTestData()).User(Zed, username, nickname: ZedNick), written);
+        ulong[] crowd = [Ala, Bob, Cyd, Dan, Ewa];
+
+        // The first message of the server.
+        data.Message(Zed, General, WrappedTestData.Local(2025, 1, 1, 8), "pierwszy!");
+
+        // The most messages of 2026, every one of them laughed at.
+        foreach (var message in data.Messages(Zed, General, WrappedTestData.Local(2026, 1, 2, 13), 120, TimeSpan.FromDays(2), i => $"melduję się po raz {i}"))
+            data.React(message, Ala, "😂", addedAtUtc: message.CreatedAtUtc.AddSeconds(20));
+
+        // Thirty in a row on one evening: the flood of a day and the monologue.
+        foreach (var message in data.Messages(Zed, General, WrappedTestData.Local(2026, 2, 10, 21), 30, TimeSpan.FromMinutes(1), i => $"i jeszcze jedno, punkt {i}"))
+        {
+            data.React(message, Ala, "😂", addedAtUtc: message.CreatedAtUtc.AddSeconds(20))
+                .React(message, Bob, "😂", addedAtUtc: message.CreatedAtUtc.AddSeconds(30));
+        }
+
+        // The session of the year: an hour of four people, every second message Zed's.
+        var session = WrappedTestData.Local(2026, 3, 15, 20);
+        for (var i = 0; i < 60; i++)
+            data.Message(i % 2 == 0 ? Zed : crowd[i / 2 % 3], General, session.AddMinutes(i), $"sesja, wiadomość {i}");
+
+        // A rally with Ala, and four mornings on which Ala says a word and Zed shows up.
+        var rally = WrappedTestData.Local(2026, 4, 20, 20);
+        for (var i = 0; i < 20; i++)
+            data.Message(i % 2 == 0 ? Zed : Ala, General, rally.AddMinutes(i), $"ping pong {i}");
+        for (var day = 5; day <= 8; day++)
+        {
+            var morning = WrappedTestData.Local(2026, 5, day, 10);
+            data.Message(Ala, General, morning, "jest tu ktoś?");
+            data.Message(Zed, General, morning.AddMinutes(1), "jestem");
+        }
+
+        // A reaction under everything the others wrote, five seconds after it.
+        foreach (var message in written.Where(m => m.Local.Year == 2026))
+            data.React(message, Zed, "👍", addedAtUtc: message.CreatedAtUtc.AddSeconds(5));
+
+        // The hit of the year and the meme of the year.
+        var joke = data.Message(Zed, General, WrappedTestData.Local(2026, 5, 20, 18), "najlepszy dowcip tego roku, serio");
+        foreach (var fan in crowd)
+            data.React(joke, fan, "😂", addedAtUtc: joke.CreatedAtUtc.AddSeconds(15));
+        for (var i = 0; i < 20; i++)
+        {
+            var meme = data.Message(Zed, Memes, WrappedTestData.Local(2026, 6, 1 + i, 12), i == 0 ? "patrzcie na to" : string.Empty, attachments: true);
+            data.Meme(meme, $"own{i}");
+            if (i == 0)
+            {
+                foreach (var fan in new[] { Ala, Bob, Cyd, Dan })
+                    data.React(meme, fan, "😂", addedAtUtc: meme.CreatedAtUtc.AddSeconds(15));
+            }
+        }
+
+        // First on voice and last to leave, in the game and with music on, every evening.
+        var evening = WrappedTestData.Local(2026, 3, 1, 20);
+        for (var day = 0; day < 40; day++)
+        {
+            var at = evening.AddDays(day * 3).AddMinutes(-30);
+            data.Voice(Zed, VoiceRoom, at, at.AddHours(6))
+                .Activity(Zed, "Valheim", at, 5)
+                .Activity(Zed, "Spotify", at, 3, type: PresenceTimeline.Listening);
+        }
+
+        // The standing appointment of the week: Fridays at five, with Dan.
+        var friday = WrappedTestData.Local(2026, 3, 6, 17);
+        for (var week = 0; week < 30; week++)
+            data.Voice(Zed, VoiceRoom, friday.AddDays(7 * week), friday.AddDays(7 * week).AddHours(1))
+                .Voice(Dan, VoiceRoom, friday.AddDays(7 * week), friday.AddDays(7 * week).AddHours(1));
+
+        // The most questions to the bot, and the name Ala calls the most. The first of those
+        // calls is Ala's own hit, so a quote with a mention of Zed gets on a slide.
+        for (var i = 0; i < 10; i++)
+        {
+            data.BotUsage(Zed, evening.AddDays(i), Guid.NewGuid(), 0, 0.1);
+            var call = data.Message(Ala, General, WrappedTestData.Local(2026, 7, 1 + i, 9), $"<@{Zed}> chodź na valheim, runda {i}");
+            data.Mention(call, Zed);
+            if (i == 0)
+            {
+                foreach (var fan in new[] { Bob, Cyd, Dan, Ewa })
+                    data.React(call, fan, "🔥", addedAtUtc: call.CreatedAtUtc.AddSeconds(50));
+            }
+        }
+
+        return data.Build();
     }
 
     private static WrappedTestData People(WrappedTestData data) => data

@@ -51,7 +51,7 @@ internal sealed class WrappedMessageStats
 
         return new WrappedVolumeDto(
             messages.Count,
-            WrappedSlice.Rank(_counts, userId),
+            _slice.Rank(_counts, userId),
             _counts.Count,
             Share(messages.Count, _slice.Messages.Count),
             messages.Sum(m => m.Text.Tokens.Length),
@@ -125,7 +125,8 @@ internal sealed class WrappedMessageStats
             else if (before > 0 && server.Count <= 0.6 * before) label = "hangover";
             else label = "era";
 
-            var topAuthor = server.GroupBy(m => m.AuthorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
+            var topAuthor = server.Where(m => _data.IsPresentable(m.AuthorId))
+                .GroupBy(m => m.AuthorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
             var topChannel = server.GroupBy(m => m.ChannelId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault();
             var period = WrappedPeriod.ForYear(year, _data.LoadedAtUtc);
             var emotes = _data.Reactions.Where(r => period.Contains(r.Message.CreatedAtUtc)).ToList();
@@ -143,7 +144,7 @@ internal sealed class WrappedMessageStats
 
         var (verdict, verdictYear) = Verdict(years);
         var allTime = _data.MessagesByAuthor.ToDictionary(p => p.Key, p => (double)p.Value.Count);
-        return new WrappedHistoryDto(years, verdict, verdictYear, own.Count, userId is { } u ? WrappedSlice.Rank(allTime, u) : 0);
+        return new WrappedHistoryDto(years, verdict, verdictYear, own.Count, userId is { } u ? _slice.Rank(allTime, u) : 0);
     }
 
     // What this year is against the others, picked so that there is something to be proud of.
@@ -374,8 +375,7 @@ internal sealed class WrappedMessageStats
             .ToList();
 
         // The first thing they said that can still be shown: not deleted, some text, not a wall.
-        var first = all.Take(25).FirstOrDefault(m =>
-            _slice.Quotable(m) && m.Text.Plain.Length is >= 2 and <= 200 && !m.Text.HasMention && !WrappedText.IsSensitive(m.Text.Folded));
+        var first = all.Take(25).FirstOrDefault(m => _slice.Quotable(m) && m.Text.Plain.Length is >= 2 and <= 200 && !m.Text.HasMention);
         return new WrappedTenureDto(
             all.Count > 0 ? all[0].CreatedAtUtc : null,
             user?.JoinedAtUtc,
@@ -405,7 +405,7 @@ internal sealed class WrappedMessageStats
             .Zip(thresholds.Where(t => t <= total && _slice.Period.Contains(all[t - 1].CreatedAtUtc)))
             .Select(p => new WrappedMilestoneDto(
                 p.Second, p.First.CreatedAtUtc, _slice.Member(p.First.AuthorId),
-                p.First.Text.Plain.Length is >= 1 and <= 200 && !WrappedText.IsSensitive(p.First.Text.Folded) ? _slice.Quote(p.First) : null))
+                p.First.Text.Plain.Length is >= 1 and <= 200 ? _slice.Quote(p.First) : null))
             .ToList();
 
         var next = thresholds.FirstOrDefault(t => t > total);
@@ -496,7 +496,9 @@ internal sealed class WrappedMessageStats
         return records;
     }
 
-    private static Dictionary<string, RecordValue> ComputeRecords(IReadOnlyList<WrappedMessage> messages, IReadOnlyList<WrappedReaction> reactions)
+    // The records of the clock and the calendar count every message. The ones with a name on them
+    // (a flood, a season, the most people under one message) are for accounts that still exist.
+    private Dictionary<string, RecordValue> ComputeRecords(IReadOnlyList<WrappedMessage> messages, IReadOnlyList<WrappedReaction> reactions)
     {
         Dictionary<string, RecordValue> records = [];
         if (messages.Count == 0)
@@ -522,18 +524,26 @@ internal sealed class WrappedMessageStats
         var streakEnd = byDay.First(g => g.Key == start.AddDays(length - 1)).First().CreatedAtUtc;
         records["streak"] = new RecordValue(length, WrappedSlice.DayStamp(start), streakEnd, null);
 
-        var flood = messages.GroupBy(m => (m.AuthorId, m.Day)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Day).First();
-        records["flood"] = new RecordValue(flood.Count(), WrappedSlice.DayStamp(flood.Key.Day), flood.First().CreatedAtUtc, flood.Key.AuthorId);
-
-        var season = messages.GroupBy(m => (m.AuthorId, m.Local.Year)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Year).First();
-        records["season"] = new RecordValue(
-            season.Count(), season.Key.Year.ToString(CultureInfo.InvariantCulture), season.Last().CreatedAtUtc, season.Key.AuthorId);
-
-        if (reactions.Count > 0)
+        var named = messages.Where(m => _data.IsPresentable(m.AuthorId)).ToList();
+        if (named.Count > 0)
         {
-            var reactors = reactions.GroupBy(r => r.Message.Id)
-                .Select(g => (Message: g.First().Message, People: g.Select(r => r.ReactorId).Distinct().Count()))
-                .OrderByDescending(m => m.People).ThenBy(m => m.Message.CreatedAtUtc).First();
+            var flood = named.GroupBy(m => (m.AuthorId, m.Day))
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Day).ThenBy(g => g.Key.AuthorId).First();
+            records["flood"] = new RecordValue(flood.Count(), WrappedSlice.DayStamp(flood.Key.Day), flood.First().CreatedAtUtc, flood.Key.AuthorId);
+
+            var season = named.GroupBy(m => (m.AuthorId, m.Local.Year))
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Year).ThenBy(g => g.Key.AuthorId).First();
+            records["season"] = new RecordValue(
+                season.Count(), season.Key.Year.ToString(CultureInfo.InvariantCulture), season.Last().CreatedAtUtc, season.Key.AuthorId);
+        }
+
+        var reactors = reactions.Where(r => _data.IsPresentable(r.Message.AuthorId))
+            .GroupBy(r => r.Message.Id)
+            .Select(g => (Message: g.First().Message, People: g.Select(r => r.ReactorId).Distinct().Count()))
+            .OrderByDescending(m => m.People).ThenBy(m => m.Message.CreatedAtUtc).ThenBy(m => m.Message.Id)
+            .FirstOrDefault();
+        if (reactors.Message is not null)
+        {
             records["reactors"] = new RecordValue(
                 reactors.People, WrappedSlice.LocalStamp(reactors.Message.CreatedAtUtc), reactors.Message.CreatedAtUtc, reactors.Message.AuthorId);
         }

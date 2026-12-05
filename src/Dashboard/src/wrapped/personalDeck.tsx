@@ -6,7 +6,7 @@ import { AwardCard } from './AwardCard'
 import type { CardStat } from './AwardCard'
 import { Columns, Gauge, Heat, Orbit, Split } from './charts'
 import { ARCHETYPE, BOND, DEVICE, DIACRITICS, FACTION, LOYALTY, RECORD, RHYTHM, TRAIT, factionName, verdictLine } from './copy'
-import { asOf, channelByName, channelLabel, compact, growth, inPeriod, periodName, sinceNote, spec, tadeusz } from './deckShared'
+import { asOf, channelByName, channelLabel, compact, era, growth, inPeriod, periodName, sinceNote, spec, tadeusz } from './deckShared'
 import {
   MONTHS,
   MONTHS_SHORT,
@@ -90,6 +90,11 @@ function tenure(d: WrappedPersonal, act: 'intro' | 'finale'): SlideSpec | null {
       <div className="wr-air" />
       {t.firstMessage && <QuoteCard quote={t.firstMessage} guildId={d.guild.id} channels={d.channels} withYear />}
       {t.firstMessage && <p className="wr-p">Pierwsze słowa na serwerze. Każda legenda ma swój skromny początek.</p>}
+      {!t.firstMessage && firstYear !== null && (
+        <p className="wr-p">
+          Pierwsza wiadomość: {utcDay(t.firstMessageUtc, true)}. Nie zacytuję: obrazek, link albo coś, co lepiej zostawić w archiwum.
+        </p>
+      )}
       <div className="wr-grow" />
       {t.cohort.length > 0 && (
         <div>
@@ -101,9 +106,9 @@ function tenure(d: WrappedPersonal, act: 'intro' | 'finale'): SlideSpec | null {
       )}
       <Facts
         items={[
-          firstYear !== null && { value: String(firstYear), label: `pierwsza wiadomość: ${utcDay(t.firstMessageUtc)}` },
+          firstYear !== null && { value: String(firstYear), label: 'pierwsza wiadomość' },
           ranked && { value: `${t.tenureRank}. z ${t.tenureOf}`, label: 'w kolejce stażu' },
-          accountYear !== null && { value: String(accountYear), label: 'konto na Discordzie od' },
+          accountYear !== null && { value: String(accountYear), label: 'konto na Discordzie' },
         ]}
         max={3}
         three
@@ -795,7 +800,7 @@ function hit(d: WrappedPersonal): SlideSpec | null {
     'lilac',
     10,
     <>
-      <Kicker>Hit {d.period.year === null ? 'wszech czasów' : 'roku'}</Kicker>
+      <Kicker>Hit {era(d)}</Kicker>
       <h2 className="wr-h">{picture ? 'Tym memem wygrywasz internet.' : 'Tą wiadomością wygrywasz internet.'}</h2>
       <div className="wr-air" />
       <QuoteCard quote={d.hit} guildId={d.guild.id} channels={d.channels} withYear={d.period.year === null} />
@@ -915,7 +920,9 @@ function conversations(d: WrappedPersonal): SlideSpec | null {
       {rally !== null && other !== null && (
         <div className="wr-record">
           <b>{nf(rally.turns)}</b>
-          <span>Ping-pong roku z: {other.name}</span>
+          <span>
+            Ping-pong {era(d)} z: {other.name}
+          </span>
           <small>
             {plural(rally.turns, N.turn)} w {duration(rally.minutes)} · {channelByName(rally.channelName, d.channels)} · {localDay(rally.local, d.period.year === null)}
           </small>
