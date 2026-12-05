@@ -107,7 +107,7 @@ internal sealed class WrappedTextStats
             + "siedza czeka czekam czekasz szuka szukam kupi kupie kupisz mogl mogla mogli moglem moglam szedl szla szlo szli "
             + "poszedl poszla poszlo poszli przyszedl przyszla przyszlo przyszli wyszedl wyszla wyszlo wyszli doszedl doszla "
             + "doszlo doszli wszedl weszla weszlo weszli przeszedl przeszla przeszlo przeszli zaszlo zeszlo odszedl odeszla "
-            + "dzieje dzialo przepraszam pozdrawiam zapraszam polecam dziekuje brzmi brzmia")
+            + "dzieje dzialo przepraszam pozdrawiam zapraszam polecam dziekuje brzmi brzmia wydaje")
             .Split(' '),
     ];
 
@@ -121,6 +121,9 @@ internal sealed class WrappedTextStats
         ("cie", ["t"]), ("ce", ["ka"]), ("dze", ["ga"]), ("em", [""]), ("ow", [""]), ("ie", ["", "a"]), ("a", [""]),
         ("u", [""]), ("y", ["", "a"]), ("i", ["", "a", "ia"]), ("ę", ["a"]),
     ];
+
+    // The endings only a masculine noun takes: "modów", "modem", "modowi".
+    private static readonly string[] MasculineOnly = ["ow", "em", "owi"];
 
     // The past tense as people type it, with "ł" or without, the longest ending first.
     private static readonly string[] PastEndings = ["lem", "lam", "les", "las", "la", "lo", "li", "ly", "l"];
@@ -526,8 +529,10 @@ internal sealed class WrappedTextStats
                 .ToList();
 
             // "mody" are many of a "mod" where the server says "moda" too ("nie ma tego moda"): by
-            // the rule for a word in "-a" that one is a case of "mod" itself.
-            if (named.Contains(stem) && named.Contains(stem + "a") && known[stem] * 2 >= known[stem + "a"])
+            // the rule for a word in "-a" that one is a case of "mod" itself. So are "modów" and
+            // "modem", which fashion never has.
+            if (named.Contains(stem) && named.Contains(stem + "a")
+                && (known[stem] * 2) + MasculineOnly.Sum(tail => known.GetValueOrDefault(stem + tail)) >= known[stem + "a"])
                 return stem;
             if (named.Count > 0)
                 return named[0];

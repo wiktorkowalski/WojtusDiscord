@@ -347,15 +347,20 @@ public sealed class WrappedCalculatorTests
     }
 
     // "mody" may be many of a "mod" or a case of "moda". The server's history decides, and
-    // "moda" has to be well ahead: next to a "mod" said half as often it is "tego moda", a case itself.
+    // "moda" has to be well ahead: next to a "mod" said half as often it is "tego moda", a case
+    // itself, and "modów" speaks for "mod" too, since fashion has no such form.
     [Theory]
-    [InlineData(10, 15, "mod")]
-    [InlineData(3, 20, "moda")]
-    [InlineData(0, 20, "moda")]
-    [InlineData(10, 0, "mod")]
-    public void ServerWords_AWordWithTwoDictionaryForms_TakesTheOneTheServerMeans(int bare, int withA, string shown)
+    [InlineData(10, 15, 0, "mod")]
+    [InlineData(3, 20, 0, "moda")]
+    [InlineData(0, 20, 0, "moda")]
+    [InlineData(0, 20, 30, "moda")]
+    [InlineData(10, 0, 0, "mod")]
+    [InlineData(3, 17, 11, "mod")]
+    public void ServerWords_AWordWithTwoDictionaryForms_TakesTheOneTheServerMeans(int bare, int withA, int plural, string shown)
     {
         var (data, authors, last, now) = TwoYearsOfFiller();
+        for (var i = 0; i < plural; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(6), "modów to");
         for (var i = 0; i < bare; i++)
             data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), "mod to");
         for (var i = 0; i < withA; i++)
