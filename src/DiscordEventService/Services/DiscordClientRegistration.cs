@@ -48,7 +48,7 @@ internal static class DiscordClientRegistration
 
     internal const string ShardOrchestratorCategory = "DSharpPlus.Clients.IShardOrchestrator";
 
-    // Our own DisconnectAsync in StopAsync makes DSharpPlus log "gateway exited ... UserRequested,
+    // Our own disconnect in StopAsync (client.Dispose) makes DSharpPlus log "gateway exited ... UserRequested,
     // abandoning reconnecting" at Error on every deploy. Drop this category only while the host
     // stops, so a real gateway failure at any other time still logs and counts as Error.
     internal static bool IsShardOrchestratorLogKept(LogLevel level, bool hostStopping) =>
