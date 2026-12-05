@@ -313,6 +313,9 @@ internal sealed class HealthCheckJob(
         var count = await db.MessageEvents
             .Where(m => m.EventType == Data.Entities.Events.MessageEventType.Created
                 && m.ReceivedAtUtc > windowStart
+                // Implied by the two lines around it, and the only bound an index can take:
+                // (guild_discord_id, event_timestamp_utc). Without it this is a full scan.
+                && m.EventTimestampUtc > windowStart
                 && m.EventTimestampUtc == m.ReceivedAtUtc)
             .CountAsync(cancellationToken);
 

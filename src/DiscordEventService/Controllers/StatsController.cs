@@ -753,7 +753,9 @@ public sealed class StatsController(DiscordDbContext db) : ControllerBase
     private async Task<IReadOnlyList<long>> SparkAsync(
         string table, string tsColumn, string? filter, string aggregate, int sparkDays, CancellationToken ct)
     {
-        var where = filter is null ? string.Empty : $"WHERE {filter}";
+        // Only the days of the series are read. (SELECT ...) makes the bound an InitPlan:
+        // inline, a sequential scan computes it again for every row.
+        var where = $"WHERE {tsColumn} >= (SELECT {LocalDayStart(sparkDays - 1)})" + (filter is null ? string.Empty : $" AND {filter}");
         var sql =
             $"""
             WITH {DaysCte(sparkDays)},

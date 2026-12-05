@@ -42,12 +42,9 @@ public sealed class GuildController(DiscordDbContext db) : ControllerBase
             memberCount, channelCount, userCount, eventSpanStart, onlineDtos);
     }
 
-    // A correlated subquery picks each non-bot user's most-recent presence row
-    // (ReceivedAtUtc desc, Id as a deterministic tiebreak) and projects its three
-    // per-device statuses. We MATERIALIZE first, then derive the overall status
-    // (PresenceStatus.Overall — a priority pick, not a numeric max) and
-    // filter/sort/take in C#: filtering on a correlated subquery in SQL would
-    // evaluate it twice and could disagree on ties.
+    // Each non-bot user's most-recent presence row (ReceivedAtUtc desc, Id as a deterministic
+    // tiebreak). The overall status is derived and filtered in C#: PresenceStatus.Overall is a
+    // priority pick, not a numeric max.
     private async Task<List<GuildOnlineDto>> GetOnlineUsersAsync(CancellationToken ct)
     {
         var candidates = await db.Users.AsNoTracking()
@@ -61,7 +58,10 @@ public sealed class GuildController(DiscordDbContext db) : ControllerBase
                     .Where(p => p.UserDiscordId == u.DiscordId)
                     .OrderByDescending(p => p.ReceivedAtUtc)
                     .ThenByDescending(p => p.Id)
-                    .Select(p => new { p.DesktopStatusAfter, p.MobileStatusAfter, p.WebStatusAfter })
+                    // One array, not three columns: only a single-column subquery stays a scalar
+                    // subquery, one index probe per user. With more columns EF joins ROW_NUMBER()
+                    // over all of presence_events.
+                    .Select(p => new[] { p.DesktopStatusAfter, p.MobileStatusAfter, p.WebStatusAfter })
                     .FirstOrDefault(),
             })
             .ToListAsync(ct);
@@ -73,7 +73,7 @@ public sealed class GuildController(DiscordDbContext db) : ControllerBase
                 x.DiscordId,
                 x.Username,
                 x.AvatarHash,
-                Status = PresenceStatus.Overall(x.Latest!.DesktopStatusAfter, x.Latest.MobileStatusAfter, x.Latest.WebStatusAfter),
+                Status = PresenceStatus.Overall(x.Latest![0], x.Latest[1], x.Latest[2]),
             })
             .Where(x => x.Status != PresenceStatus.Offline)
             .OrderBy(x => PresenceStatus.Rank(x.Status))
