@@ -154,6 +154,31 @@ internal sealed partial class WrappedSlice
 
     public static double Hours(double seconds) => Math.Round(seconds / 3600, 1);
 
+    public static double Median(List<double> values)
+    {
+        if (values.Count == 0)
+            return 0;
+
+        var sorted = values.Order().ToList();
+        return sorted.Count % 2 == 1 ? sorted[sorted.Count / 2] : (sorted[(sorted.Count / 2) - 1] + sorted[sorted.Count / 2]) / 2;
+    }
+
+    // FNV-1a: an order that looks shuffled but is the same on every run and every machine
+    // (string.GetHashCode is neither).
+    public static uint Hash(string text)
+    {
+        var hash = 2166136261;
+        foreach (var c in text)
+        {
+            hash ^= c;
+            hash *= 16777619;
+        }
+
+        return hash;
+    }
+
+    public static double Share(double part, double whole) => whole <= 0 ? 0 : Math.Round(part / whole, 4);
+
     // The messages with from <= CreatedAtUtc < to, out of a list sorted by time.
     public static List<WrappedMessage> Between(IReadOnlyList<WrappedMessage> sorted, DateTime fromUtc, DateTime toUtc)
     {

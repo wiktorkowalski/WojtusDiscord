@@ -31,8 +31,10 @@ internal static class PresenceTimeline
     // a game left running for a day is a real (if idle) session.
     private static readonly TimeSpan MaxDeviceSegment = TimeSpan.FromHours(12);
 
+    // DiscordUserStatus as presence_events stores it.
     private const int StatusOffline = 0;
-    private const int StatusIdle = 2;
+    private const int StatusOnline = 1;
+    private const int StatusDoNotDisturb = 4;
 
     // rows: every presence event of the guild, ordered by user and then by time.
     public static PresenceFacts Build(IEnumerable<PresenceRow> rows, DowntimeWindows downtime)
@@ -94,7 +96,7 @@ internal static class PresenceTimeline
         if (row.ActivitiesJson is null)
             return;
 
-        var atKeyboard = row.DesktopStatus != StatusIdle;
+        var atKeyboard = AtKeyboard(row);
         foreach (var activity in ParseActivities(row.ActivitiesJson))
         {
             if (!open.TryGetValue(activity, out var session))
@@ -107,6 +109,15 @@ internal static class PresenceTimeline
             session.Updates++;
         }
     }
+
+    // Somebody is at the game, not only the game at the screen: the client that runs it says
+    // online or do-not-disturb. The desktop client reports games; when it is not there (a
+    // console, a phone), the other clients decide.
+    private static bool AtKeyboard(PresenceRow row) =>
+        IsActive(row.DesktopStatus)
+        || (row.DesktopStatus == StatusOffline && (IsActive(row.MobileStatus) || IsActive(row.WebStatus)));
+
+    private static bool IsActive(int status) => status is StatusOnline or StatusDoNotDisturb;
 
     // Closes the user's open sessions that ended before the given instant; all of them for null.
     private static void Close(

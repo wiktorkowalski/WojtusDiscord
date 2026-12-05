@@ -1,0 +1,337 @@
+using System.Text.RegularExpressions;
+using DiscordEventService.Dtos;
+
+namespace DiscordEventService.Services.Wrapped;
+
+// Games, the Spotify marker and devices: what presence says people did with the client open.
+// Presence knows what runs, not who looks at it, so every number comes in two kinds: all the
+// time the game was open, and the time with somebody at the keyboard (PresenceTimeline).
+internal sealed partial class WrappedActivityStats
+{
+    // Somebody counts as a player of a game from half an hour up.
+    private const double MinGameSeconds = 1800;
+
+    // Launchers and overlays report themselves as games; nobody "plays" them.
+    private static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CurseForge", "Modrinth", "Modrinth App", "Steam", "Epic Games Launcher", "Battle.net", "Medal", "Overwolf",
+        "Wallpaper Engine", "Rockstar Games Launcher", "EA", "EA app", "Ubisoft Connect", "GOG Galaxy", "Riot Client",
+        "Minecraft Launcher", "Xbox", "Custom Status", "Spotify", "Offline", "rythm.fm",
+    };
+
+    private readonly WrappedSlice _slice;
+    private readonly Lazy<List<Play>> _plays;
+    private readonly Lazy<Dictionary<string, string>> _names;
+    private readonly Lazy<Dictionary<(ulong UserId, string Game), GameTally>> _tallies;
+    private readonly Lazy<Dictionary<string, int>> _players;
+    private readonly Lazy<Together> _together;
+    private readonly Lazy<Dictionary<ulong, double>> _listening;
+
+    public WrappedActivityStats(WrappedSlice slice)
+    {
+        _slice = slice;
+        _plays = new(() => [.. slice.Activities.Where(IsGame).Select(a => new Play(Key(a.Name), a))]);
+        _names = new(Names);
+        _tallies = new(Tallies);
+        _players = new(() => _tallies.Value.Where(t => t.Value.Seconds >= MinGameSeconds).GroupBy(t => t.Key.Game).ToDictionary(g => g.Key, g => g.Count()));
+        _together = new(BuildTogether);
+        _listening = new(() => Listening().GroupBy(a => a.UserId)
+            .Select(g => (g.Key, Seconds: g.Sum(a => a.Seconds)))
+            .Where(l => l.Seconds >= 3600)
+            .ToDictionary(l => l.Key, l => l.Seconds));
+    }
+
+    private static bool IsGame(ActivitySession session) =>
+        session.Type == PresenceTimeline.Playing
+        && !NotGames.Contains(Clean(session.Name))
+        && !session.Name.Contains(" | ", StringComparison.Ordinal)
+        && !Counter().IsMatch(session.Name);
+
+    // "ROBLOX" and "Roblox", "Rocket League" and "Rocket League with Medal" are one game.
+    private static string Clean(string name) => MedalSuffix().Replace(name, string.Empty).Trim();
+
+    private static string Key(string name) => Clean(name).ToLowerInvariant();
+
+    private IEnumerable<ActivitySession> Listening() => _slice.Activities.Where(a => a.Type == PresenceTimeline.Listening);
+
+    // ---- Games ----
+
+    public WrappedGamesDto? Games(ulong userId)
+    {
+        var own = _tallies.Value.Where(t => t.Key.UserId == userId).ToList();
+        var played = own.Where(t => t.Value.Seconds >= MinGameSeconds)
+            .OrderByDescending(t => t.Value.ActiveSeconds).ThenBy(t => t.Key.Game, StringComparer.Ordinal)
+            .ToList();
+        var active = played.Sum(t => t.Value.ActiveSeconds);
+        if (active < 2 * 3600)
+            return null;
+
+        var topShare = WrappedSlice.Share(played[0].Value.ActiveSeconds, active);
+        var loyalty = topShare >= 0.7 ? "monogamy"
+            : topShare <= 0.35 && played.Count(t => t.Value.Seconds >= 7200) >= 5 ? "hopper"
+            : "collector";
+
+        // A game that mostly ran with nobody there: at least ten idle hours, and more idle than not.
+        var afk = played
+            .Where(t => t.Value.Seconds >= 20 * 3600 && t.Value.IdleSeconds >= 10 * 3600 && t.Value.IdleSeconds >= 0.5 * t.Value.Seconds)
+            .OrderByDescending(t => t.Value.IdleSeconds).ThenBy(t => t.Key.Game, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+        var plays = _plays.Value.Where(p => p.Session.UserId == userId).ToList();
+        var longest = plays.OrderByDescending(p => p.Session.ActiveSeconds).ThenBy(p => p.Session.StartUtc).First();
+
+        // Still playing after one at night with work or school in the morning.
+        var lateNights = plays
+            .Select(p => (Play: p, End: WrappedPeriod.ToLocal(p.Session.EndUtc)))
+            .Where(p => p.End.Hour is >= 1 and < 6
+                && p.End.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)
+                && p.Play.Session.Seconds >= 1800
+                && p.Play.Session.ActiveSeconds >= 0.5 * p.Play.Session.Seconds)
+            .ToList();
+        var latest = lateNights.OrderByDescending(p => p.End.TimeOfDay).ThenBy(p => p.End).FirstOrDefault();
+
+        var company = _together.Value.Pairs
+            .Where(p => p.Key.First == userId || p.Key.Second == userId)
+            .Select(p => (Other: p.Key.First == userId ? p.Key.Second : p.Key.First, p.Key.Game, Seconds: p.Value))
+            .GroupBy(p => p.Other)
+            .Select(g => (Other: g.Key, Seconds: g.Sum(p => p.Seconds), Game: g.OrderByDescending(p => p.Seconds).ThenBy(p => p.Game, StringComparer.Ordinal).First().Game))
+            .Where(c => c.Seconds >= 3 * 3600)
+            .OrderByDescending(c => c.Seconds).ThenBy(c => c.Other)
+            .FirstOrDefault();
+
+        return new WrappedGamesDto(
+            WrappedSlice.Hours(active),
+            WrappedSlice.Hours(played.Sum(t => t.Value.Seconds)),
+            played.Count,
+            [.. played.Take(3).Select(t => GameDto(t.Key.Game, t.Value))],
+            loyalty,
+            topShare,
+            afk.Value is null ? null : GameDto(afk.Key.Game, afk.Value),
+            _names.Value[longest.Game],
+            WrappedSlice.Hours(longest.Session.ActiveSeconds),
+            latest.Play is null ? null : _names.Value[latest.Play.Game],
+            latest.Play is null ? null : WrappedSlice.LocalStamp(latest.Play.Session.EndUtc),
+            lateNights.Select(p => DateOnly.FromDateTime(p.End)).Distinct().Count(),
+            company.Other == 0 ? null : new WrappedPersonValueDto(_slice.Member(company.Other), WrappedSlice.Hours(company.Seconds)),
+            company.Other == 0 ? null : _names.Value[company.Game],
+            [.. own.Where(t => t.Value.Seconds >= 600 && t.Value.Seconds < 7200 && t.Value.Days.Count == 1)
+                .OrderByDescending(t => t.Value.Seconds).ThenBy(t => t.Key.Game, StringComparer.Ordinal)
+                .Take(5)
+                .Select(t => _names.Value[t.Key.Game])]);
+    }
+
+    public WrappedServerGamesDto? ServerGames()
+    {
+        var played = _tallies.Value.Where(t => t.Value.Seconds >= MinGameSeconds).ToList();
+        var active = played.Sum(t => t.Value.ActiveSeconds);
+        if (active < 10 * 3600)
+            return null;
+
+        // The game of the year is the one the most people really played, not the one somebody left running.
+        var games = played.GroupBy(t => t.Key.Game)
+            .Select(g => (
+                Game: g.Key,
+                Fans: g.Count(t => t.Value.ActiveSeconds >= 7200),
+                Tally: new GameTally
+                {
+                    Seconds = g.Sum(t => t.Value.Seconds),
+                    ActiveSeconds = g.Sum(t => t.Value.ActiveSeconds),
+                    Days = [.. g.SelectMany(t => t.Value.Days)],
+                }))
+            .OrderByDescending(g => g.Fans).ThenByDescending(g => g.Tally.ActiveSeconds).ThenBy(g => g.Game, StringComparer.Ordinal)
+            .ToList();
+
+        var byPlayer = played.GroupBy(t => t.Key.UserId).ToDictionary(g => g.Key, g => g.Sum(t => t.Value.ActiveSeconds));
+        var top = byPlayer.OrderByDescending(p => p.Value).ThenBy(p => p.Key).First();
+        var squad = _together.Value.Squad;
+        return new WrappedServerGamesDto(
+            WrappedSlice.Hours(active),
+            games.Count,
+            byPlayer.Count(p => p.Value >= 7200),
+            [.. games.Take(5).Select(g => GameDto(g.Game, g.Tally))],
+            squad is null ? null : new WrappedSquadDto(_names.Value[squad.Game], squad.AtUtc, [.. squad.Players.Select(_slice.Member)]),
+            new WrappedPersonValueDto(_slice.Member(top.Key), WrappedSlice.Hours(top.Value)));
+    }
+
+    // The member's main game with their share of everybody's hours in it, for the awards.
+    public (string? Game, double ActiveHours, double ShareOfGame, int Players, int Games) GameProfile(ulong userId)
+    {
+        var played = _tallies.Value.Where(t => t.Key.UserId == userId && t.Value.Seconds >= MinGameSeconds)
+            .OrderByDescending(t => t.Value.ActiveSeconds).ThenBy(t => t.Key.Game, StringComparer.Ordinal)
+            .ToList();
+        if (played.Count == 0)
+            return (null, 0, 0, 0, 0);
+
+        var everybody = _tallies.Value.Where(t => t.Key.Game == played[0].Key.Game).Sum(t => t.Value.ActiveSeconds);
+        return (
+            _names.Value[played[0].Key.Game],
+            WrappedSlice.Hours(played[0].Value.ActiveSeconds),
+            WrappedSlice.Share(played[0].Value.ActiveSeconds, everybody),
+            _players.Value.GetValueOrDefault(played[0].Key.Game),
+            played.Count);
+    }
+
+    private WrappedGameDto GameDto(string game, GameTally tally) => new(
+        _names.Value[game],
+        WrappedSlice.Hours(tally.Seconds),
+        WrappedSlice.Hours(tally.ActiveSeconds),
+        tally.Days.Count,
+        _players.Value.GetValueOrDefault(game));
+
+    // ---- Music and devices ----
+
+    public WrappedListeningDto? Listening(ulong userId)
+    {
+        if (!_listening.Value.TryGetValue(userId, out var seconds))
+            return null;
+
+        var sessions = Listening().Where(a => a.UserId == userId).ToList();
+
+        // The marker changes with the track, so the updates are roughly the tracks: only when
+        // their pace looks like songs and not like a client reconnecting.
+        var updates = sessions.Sum(s => s.Updates);
+        var perTrack = updates == 0 ? 0 : seconds / updates;
+        return new WrappedListeningDto(
+            WrappedSlice.Hours(seconds),
+            sessions.Select(s => DateOnly.FromDateTime(WrappedPeriod.ToLocal(s.StartUtc))).Distinct().Count(),
+            sessions.Count,
+            WrappedSlice.Hours(sessions.Max(s => s.Seconds)),
+            perTrack is >= 90 and <= 360 ? updates : null,
+            WrappedSlice.Rank(_listening.Value, userId),
+            _listening.Value.Count);
+    }
+
+    public WrappedPersonValueDto? TopListener()
+    {
+        var top = _listening.Value.OrderByDescending(l => l.Value).ThenBy(l => l.Key).FirstOrDefault();
+        return top.Value >= 5 * 3600 ? new WrappedPersonValueDto(_slice.Member(top.Key), WrappedSlice.Hours(top.Value)) : null;
+    }
+
+    public double ListeningSeconds(ulong userId) => _listening.Value.GetValueOrDefault(userId);
+
+    public WrappedDevicesDto? Devices(ulong userId)
+    {
+        var rows = _slice.Data.DeviceTime
+            .Where(d => d.UserId == userId && (_slice.Period.Year is not { } year || d.Year == year))
+            .ToList();
+        var online = rows.Sum(d => d.OnlineSeconds);
+        if (online < 20 * 3600)
+            return null;
+
+        var desktop = WrappedSlice.Share(rows.Sum(d => d.DesktopSeconds), online);
+        var mobile = WrappedSlice.Share(rows.Sum(d => d.MobileSeconds), online);
+        var web = WrappedSlice.Share(rows.Sum(d => d.WebSeconds), online);
+        var label = web >= 0.5 ? "browser"
+            : mobile >= 0.6 && desktop < 0.4 ? "phone"
+            : desktop >= 0.6 && mobile < 0.4 ? "desktop"
+            : "both";
+        return new WrappedDevicesDto(WrappedSlice.Hours(online), desktop, mobile, web, label);
+    }
+
+    // ---- Building blocks ----
+
+    // The spelling the most hours were played under.
+    private Dictionary<string, string> Names() =>
+        _plays.Value.GroupBy(p => p.Game).ToDictionary(
+            g => g.Key,
+            g => g.GroupBy(p => Clean(p.Session.Name))
+                .OrderByDescending(n => n.Sum(p => p.Session.Seconds))
+                .ThenBy(n => n.Key, StringComparer.Ordinal)
+                .First().Key);
+
+    private Dictionary<(ulong UserId, string Game), GameTally> Tallies()
+    {
+        Dictionary<(ulong, string), GameTally> tallies = [];
+        foreach (var play in _plays.Value)
+        {
+            var key = (play.Session.UserId, play.Game);
+            if (!tallies.TryGetValue(key, out var tally))
+                tallies[key] = tally = new GameTally();
+
+            tally.Seconds += play.Session.Seconds;
+            tally.ActiveSeconds += play.Session.ActiveSeconds;
+            tally.Days.Add(DateOnly.FromDateTime(WrappedPeriod.ToLocal(play.Session.StartUtc)));
+        }
+
+        return tallies;
+    }
+
+    // Who had the same game open at the same time, per game: one sweep over its sessions.
+    private Together BuildTogether()
+    {
+        var together = new Together();
+        foreach (var game in _plays.Value.GroupBy(p => p.Game))
+        {
+            List<(DateTime At, bool Enter, ulong UserId)> events = [];
+            foreach (var play in game)
+            {
+                if (play.Session.EndUtc <= play.Session.StartUtc)
+                    continue;
+
+                events.Add((play.Session.StartUtc, true, play.Session.UserId));
+                events.Add((play.Session.EndUtc, false, play.Session.UserId));
+            }
+
+            events.Sort((a, b) => a.At != b.At ? a.At.CompareTo(b.At) : a.Enter.CompareTo(b.Enter));
+            Dictionary<ulong, int> present = [];
+            DateTime cursor = default;
+            foreach (var (at, enter, userId) in events)
+            {
+                if (at > cursor && present.Count >= 2)
+                {
+                    var seconds = (at - cursor).TotalSeconds;
+                    var players = present.Keys.Order().ToArray();
+                    for (var i = 0; i < players.Length; i++)
+                    {
+                        for (var j = i + 1; j < players.Length; j++)
+                        {
+                            var key = (players[i], players[j], game.Key);
+                            together.Pairs[key] = together.Pairs.GetValueOrDefault(key) + seconds;
+                        }
+                    }
+
+                    // A full squad: three or more in one game for at least ten minutes.
+                    if (players.Length >= 3 && seconds >= 600
+                        && (together.Squad is null || players.Length > together.Squad.Players.Length
+                            || (players.Length == together.Squad.Players.Length && cursor < together.Squad.AtUtc)))
+                        together.Squad = new Squad(game.Key, cursor, players);
+                }
+
+                cursor = at;
+                var count = present.GetValueOrDefault(userId) + (enter ? 1 : -1);
+                if (count > 0)
+                    present[userId] = count;
+                else
+                    present.Remove(userId);
+            }
+        }
+
+        return together;
+    }
+
+    [GeneratedRegex(@"\s+with Medal$", RegexOptions.IgnoreCase)]
+    private static partial Regex MedalSuffix();
+
+    // "Playing 3/10": a queue counter some bot or client puts in the name.
+    [GeneratedRegex(@"\d+\s*/\s*\d+")]
+    private static partial Regex Counter();
+
+    private sealed record Play(string Game, ActivitySession Session);
+
+    private sealed record Squad(string Game, DateTime AtUtc, ulong[] Players);
+
+    private sealed class GameTally
+    {
+        public double Seconds { get; set; }
+        public double ActiveSeconds { get; set; }
+        public HashSet<DateOnly> Days { get; init; } = [];
+
+        public double IdleSeconds => Seconds - ActiveSeconds;
+    }
+
+    private sealed class Together
+    {
+        public Dictionary<(ulong First, ulong Second, string Game), double> Pairs { get; } = [];
+        public Squad? Squad { get; set; }
+    }
+}

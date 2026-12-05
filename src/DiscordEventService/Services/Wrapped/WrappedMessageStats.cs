@@ -470,7 +470,13 @@ internal sealed class WrappedMessageStats
     {
         var floors = new Dictionary<string, int>
         {
-            ["hour"] = 15, ["day"] = 40, ["turnout"] = 4, ["streak"] = 4, ["reactors"] = 4, ["season"] = 100, ["flood"] = 25,
+            ["hour"] = 15,
+            ["day"] = 40,
+            ["turnout"] = 4,
+            ["streak"] = 4,
+            ["reactors"] = 4,
+            ["season"] = 100,
+            ["flood"] = 25,
         };
         return Records(_allTimeRecords.Value, _periodRecords.Value, floors);
     }

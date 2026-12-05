@@ -200,21 +200,21 @@ internal static partial class WrappedText
 
     public static bool IsSensitive(IEnumerable<string> folded) => folded.Any(t => Sensitive().IsMatch(t));
 
+    // Words no slide ever shows as somebody's word, however often they were typed.
+    public static bool IsSlur(string folded) => Slur().IsMatch(folded);
+
     // Word pairs where the form without the diacritic is not a Polish word of its own, so
     // "sie" can only be a "się" typed without one. Key: the bare form, value: the proper one.
-    public static readonly IReadOnlyDictionary<string, string> DiacriticPairs = new Dictionary<string, string>
-    {
-        ["sie"] = "się", ["juz"] = "już", ["tez"] = "też", ["cos"] = "coś", ["ktos"] = "ktoś",
-        ["bede"] = "będę", ["bedzie"] = "będzie", ["moze"] = "może", ["mozna"] = "można", ["zeby"] = "żeby",
-        ["wiec"] = "więc", ["dzieki"] = "dzięki", ["prosze"] = "proszę", ["jesli"] = "jeśli", ["wlasnie"] = "właśnie",
-        ["zle"] = "źle", ["cie"] = "cię", ["bylo"] = "było", ["byl"] = "był", ["mial"] = "miał",
-        ["chcial"] = "chciał", ["wiecej"] = "więcej", ["troche"] = "trochę", ["gdzies"] = "gdzieś", ["kiedys"] = "kiedyś",
-        ["jakis"] = "jakiś", ["zaden"] = "żaden", ["kazdy"] = "każdy", ["ktory"] = "który", ["pozniej"] = "później",
-        ["duzo"] = "dużo", ["moge"] = "mogę", ["musze"] = "muszę", ["ide"] = "idę", ["robie"] = "robię",
-        ["mowie"] = "mówię", ["bylem"] = "byłem", ["rowniez"] = "również", ["ktora"] = "która", ["ktore"] = "które",
-        ["czesc"] = "cześć", ["dziekuje"] = "dziękuję", ["pieniadze"] = "pieniądze", ["mysle"] = "myślę", ["widze"] = "widzę",
-        ["wezme"] = "wezmę", ["zrobie"] = "zrobię", ["duzy"] = "duży", ["zadnego"] = "żadnego", ["dopoki"] = "dopóki",
-    };
+    public static readonly IReadOnlyDictionary<string, string> DiacriticPairs =
+        ("sie:się juz:już tez:też cos:coś ktos:ktoś bede:będę bedzie:będzie moze:może mozna:można zeby:żeby "
+        + "wiec:więc dzieki:dzięki prosze:proszę jesli:jeśli wlasnie:właśnie zle:źle cie:cię bylo:było byl:był mial:miał "
+        + "chcial:chciał wiecej:więcej troche:trochę gdzies:gdzieś kiedys:kiedyś jakis:jakiś zaden:żaden kazdy:każdy "
+        + "ktory:który pozniej:później duzo:dużo moge:mogę musze:muszę ide:idę robie:robię mowie:mówię bylem:byłem "
+        + "rowniez:również ktora:która ktore:które czesc:cześć dziekuje:dziękuję pieniadze:pieniądze mysle:myślę "
+        + "widze:widzę wezme:wezmę zrobie:zrobię duzy:duży zadnego:żadnego dopoki:dopóki")
+        .Split(' ')
+        .Select(pair => pair.Split(':'))
+        .ToDictionary(pair => pair[0], pair => pair[1]);
 
     // The same pairs by their proper form.
     public static readonly IReadOnlyDictionary<string, string> DiacriticProper =
@@ -317,6 +317,9 @@ internal static partial class WrappedText
 
     [GeneratedRegex(@"^(?:fuck\w*|shit\w*|wtf|motherfuck\w*)$")]
     private static partial Regex EnglishSwear();
+
+    [GeneratedRegex(@"^(?:peda[lł]|pedzi|ciot|czarnuch|nigg|niga|nigers|murzyn|zyd|cygan|kalek|downa?$|downie$|szmat|dziwk)")]
+    private static partial Regex Slur();
 
     [GeneratedRegex(@"^(?:umar|umier|pogrzeb|szpital|chorob|rak$|raka$|nowotw|depresj|samoboj|zwolni|rozsta|rozwod|dlug$|dlugi$|kredyt|terap|psychiat|smierc)")]
     private static partial Regex Sensitive();

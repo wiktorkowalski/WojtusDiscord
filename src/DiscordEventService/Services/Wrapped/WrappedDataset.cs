@@ -16,12 +16,14 @@ internal sealed class WrappedDataset
     private readonly Lazy<Dictionary<ulong, List<WrappedMessage>>> _messagesByAuthor;
     private readonly Lazy<Dictionary<ulong, List<WrappedReaction>>> _reactionsByMessageId;
     private readonly Lazy<Dictionary<ulong, WrappedMeme>> _memeByMessageId;
+    private readonly Lazy<WrappedCorpus> _corpus;
 
     public WrappedDataset()
     {
         _messagesByAuthor = new(() => Messages!.GroupBy(m => m.AuthorId).ToDictionary(g => g.Key, g => g.ToList()));
         _reactionsByMessageId = new(() => Reactions!.GroupBy(r => r.Message.Id).ToDictionary(g => g.Key, g => g.ToList()));
         _memeByMessageId = new(() => Memes!.GroupBy(m => m.Message.Id).ToDictionary(g => g.Key, g => g.First()));
+        _corpus = new(() => WrappedCorpus.Build(Messages!));
     }
 
     public required DateTime LoadedAtUtc { get; init; }
@@ -80,6 +82,9 @@ internal sealed class WrappedDataset
 
     // The first indexed meme image of a message.
     public IReadOnlyDictionary<ulong, WrappedMeme> MemeByMessageId => _memeByMessageId.Value;
+
+    // Word counts of the whole history: the prior every "whose word is it" score leans on.
+    public WrappedCorpus Corpus => _corpus.Value;
 
     public IReadOnlyList<WrappedMessage> AllOf(ulong userId) => MessagesByAuthor.GetValueOrDefault(userId) ?? [];
 
