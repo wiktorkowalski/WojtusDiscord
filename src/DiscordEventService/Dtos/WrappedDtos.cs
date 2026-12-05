@@ -492,8 +492,10 @@ public sealed record WrappedBotDto(
     double CostUsd,
     WrappedPersonValueDto? TopAsker);
 
-// Rarity: "legendary" | "epic" | "rare". Title and Reason are final Polish text.
-public sealed record WrappedAwardDto(string Key, string Title, string Reason, string Rarity, string Emoji, WrappedMemberDto Member);
+// Rarity: "legendary" | "epic" | "rare". Title and Reason are final Polish text. Emote: the
+// custom emote an award is about ("Patron :name:"), to show in place of Emoji.
+public sealed record WrappedAwardDto(
+    string Key, string Title, string Reason, string Rarity, string Emoji, WrappedMemberDto Member, WrappedEmoteDto? Emote = null);
 
 // ---- Stories ----
 

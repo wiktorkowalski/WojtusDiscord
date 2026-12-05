@@ -30,6 +30,8 @@ public sealed class WrappedTextTests
     [InlineData(";;queue")]
     [InlineData("m!rank")]
     [InlineData("  !np")]
+    [InlineData("!!!play despacito")]
+    [InlineData("!!!skip")]
     [InlineData("play despacito")]
     [InlineData("Play Despacito 2")]
     [InlineData("playtop cos fajnego")]

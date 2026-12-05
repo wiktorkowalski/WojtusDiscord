@@ -150,8 +150,9 @@ export function Person({ member, size }: { member: WrappedMember; size?: string 
   )
 }
 
-// A custom emote is an image from the CDN (":name:" when it is gone), a Unicode one is itself.
-export function Emote({ emote, size }: { emote: WrappedEmote; size?: string }) {
+// A custom emote is an image from the CDN (":name:", or the fallback, when it is gone), a Unicode
+// one is itself.
+export function Emote({ emote, size, fallback }: { emote: WrappedEmote; size?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false)
   const url = emojiUrl(emote.id, emote.isAnimated)
   return (
@@ -159,7 +160,7 @@ export function Emote({ emote, size }: { emote: WrappedEmote; size?: string }) {
       {url === null ? (
         <span>{emote.name}</span>
       ) : failed ? (
-        <code>:{emote.name}:</code>
+        (fallback ?? <code>:{emote.name}:</code>)
       ) : (
         <img src={url} alt={`:${emote.name}:`} draggable={false} onError={() => setFailed(true)} />
       )}

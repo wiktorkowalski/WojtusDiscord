@@ -884,6 +884,12 @@
   white-space: nowrap;
 }
 
+/* An award about a custom emote shows the emote itself, the size of the emoji it stands in for. */
+.wr-gala-row > em .wr-emote,
+.wr-card-hero > em .wr-emote {
+  --s: 1.15em;
+}
+
 .wr-emote-row {
   display: flex;
   align-items: flex-end;

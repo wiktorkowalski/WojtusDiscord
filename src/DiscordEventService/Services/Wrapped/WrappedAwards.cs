@@ -104,7 +104,9 @@ internal sealed class WrappedAwards
             // A main prize is legendary in the hands of its best fit and epic one step down;
             // a habit is epic for the one who has it most; a curiosity is always rare.
             var rarity = award.Tier >= 3 ? (rank == 1 ? "legendary" : "epic") : award.Tier == 2 && rank == 1 ? "epic" : "rare";
-            awards[winner.Id] = new WrappedAwardDto(family, award.Title, entry.Reason, rarity, award.Emoji, _slice.Member(winner.Id));
+            awards[winner.Id] = new WrappedAwardDto(
+                family, award.Title, entry.Reason, rarity, award.Emoji, _slice.Member(winner.Id),
+                award.Emote is { } emote ? new WrappedEmoteDto(emote.Name, emote.Id, emote.IsAnimated) : null);
         }
 
         HashSet<string> titles = [.. awards.Values.Select(a => a.Title)];
@@ -319,7 +321,8 @@ internal sealed class WrappedAwards
             awards.Add(new Definition($"patron:{emote.Key}", $"Patron {name}", sample.Id is null ? sample.Name : "🏅", 2, true, p =>
                 counts.TryGetValue(p.Id, out var own) && own >= 15 && own >= 0.4 * total
                     ? new(Ratio(own, total), $"{Number(own)} z {Number(total)} użyć {name} to jedna osoba.")
-                    : null));
+                    : null)
+            { Emote = sample.Id is null ? null : sample });
         }
 
         // A game that is mostly one person's.
@@ -433,6 +436,9 @@ internal sealed class WrappedAwards
     private sealed record Definition(string Key, string Title, string Emoji, int Tier, bool Superlative, Func<Profile, Entry?> Measure)
     {
         public ulong? ChannelId { get; init; }
+
+        // The custom emote the award is about: a slide shows its picture, not a medal.
+        public WrappedEmote? Emote { get; init; }
     }
 
     private sealed class Profile

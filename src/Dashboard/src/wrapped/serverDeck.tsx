@@ -987,7 +987,7 @@ function gala(d: WrappedServer): SlideSpec[] {
                     <strong>{award.member.name}</strong> · {award.reason}
                   </small>
                 </div>
-                <em>{award.emoji}</em>
+                <em>{award.emote ? <Emote emote={award.emote} fallback={award.emoji} /> : award.emoji}</em>
               </div>
             ))}
           </div>

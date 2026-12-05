@@ -639,6 +639,8 @@ export interface WrappedAward {
   rarity: WrappedRarity
   emoji: string
   member: WrappedMember
+  /** The custom emote the award is about; shown in place of the emoji. */
+  emote: WrappedEmote | null
 }
 
 // ---- Stories ----

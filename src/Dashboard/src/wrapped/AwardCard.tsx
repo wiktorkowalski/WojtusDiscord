@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { RARITY } from './copy'
-import { Av } from './parts'
+import { Av, Emote } from './parts'
 import type { WrappedAward } from './types'
 
 export interface CardStat {
@@ -63,7 +63,7 @@ export function AwardCard({ award, edition, serial, stats, back }: AwardCardProp
           </div>
           <div className="wr-card-hero">
             <Av member={award.member} />
-            <em>{award.emoji}</em>
+            <em>{award.emote ? <Emote emote={award.emote} fallback={award.emoji} /> : award.emoji}</em>
           </div>
           <div className="wr-card-name">{award.member.name}</div>
           <div className={`wr-card-title${award.title.length > 20 ? ' is-long' : ''}`}>{award.title}</div>
