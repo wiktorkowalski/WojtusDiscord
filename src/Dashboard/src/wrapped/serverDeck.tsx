@@ -24,6 +24,7 @@ import {
   localTime,
   minutesBetween,
   nf,
+  ofWeeks,
   parseLocal,
   pct,
   seconds,
@@ -794,7 +795,7 @@ function voice(d: WrappedServer): SlideSpec | null {
           v.topChannels.length > 0 && { value: clip(v.topChannels[0].label, 22), label: `ulubiony kanał: ${hours(v.topChannels[0].value)}` },
           ritual !== null && {
             value: `${WEEKDAYS_HABIT[ritual.weekday] ?? ''}`,
-            label: `o ${hourLabel(ritual.hour)}: wasz rytuał, ${ritual.hits} z ${count(ritual.weeks, N.week)}`,
+            label: `o ${hourLabel(ritual.hour)}: wasz rytuał, ${ritual.hits} ${ofWeeks(ritual.weeks)}`,
           },
         ]}
         max={4}
@@ -915,7 +916,7 @@ function memes(d: WrappedServer): SlideSpec | null {
       {tags.length > 0 && (
         <div className="wr-chips">
           {tags.slice(0, 5).map((tag) => (
-            <Chip key={tag}>{clip(tag, 16)}</Chip>
+            <Chip key={tag}>{clip(tag, 24)}</Chip>
           ))}
         </div>
       )}

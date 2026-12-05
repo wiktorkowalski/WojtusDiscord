@@ -158,6 +158,12 @@ public sealed class WrappedCalculatorTests
     [InlineData("zgadzam", "zgadza")]
     [InlineData("spóźnię", "spóźnić")]
     [InlineData("liczę", "liczyć")]
+    [InlineData("jedziemy", "jedzie")]
+    [InlineData("gramy", "gra")]
+    [InlineData("grajmy", "graj")]
+    [InlineData("najlepszego", null)]
+    [InlineData("największa", null)]
+    [InlineData("chętni", null)]
     [InlineData("robic", "robil")]
     [InlineData("chodzi", "chodzić")]
     [InlineData("słyszy", "słyszeć")]
@@ -194,6 +200,11 @@ public sealed class WrappedCalculatorTests
     [InlineData("tytuł", "tytuły")]
     [InlineData("spam", "spać")]
     [InlineData("ładowarkę", "ładowarka")]
+    [InlineData("filmy", "film")]
+    [InlineData("reklamy", "reklama")]
+    [InlineData("znajomy", "znajo")]
+    [InlineData("palmy", "pal")]
+    [InlineData("najemnicy", null)]
     public void ServerWords_ANounThatOnlyEndsLikeAVerb_CanBeTheWordOfTheYear(string noun, string? otherForm)
     {
         var (data, authors, last, now) = TwoYearsOfFiller();
@@ -208,6 +219,29 @@ public sealed class WrappedCalculatorTests
 
         Assert.Equal(noun, words?.WordOfYear);
         Assert.Equal(["rollback"], words?.WordOfYearRunnersUp);
+    }
+
+    // An award about an emote names it the way people call it and the slide draws it next to the
+    // title. A custom one is "Patron janusz", never "Patron :janusz:", which on a slide reads like
+    // a template nobody filled in; its reason does not spell the name out a second time.
+    [Theory]
+    [InlineData("janusz", 777UL, "Patron janusz", "32 z 40 użyć tej emotki to jedna osoba.")]
+    [InlineData("👌", null, "Patron 👌", "32 z 40 użyć 👌 to jedna osoba.")]
+    public void Awards_ThePatronOfAnEmote_IsNamedWithoutColons_AndCarriesACustomEmote(string emote, ulong? emoteId, string title, string reason)
+    {
+        var data = People(new WrappedTestData());
+        var written = data.Messages(Ala, General, WrappedTestData.Local(2026, 3, 1), 40, TimeSpan.FromHours(5), i => $"zwykła wiadomość numer {i}");
+        foreach (var message in written.Take(32))
+            data.React(message, Bob, emote, emoteId);
+        foreach (var message in written.Skip(32))
+            data.React(message, Cyd, emote, emoteId);
+
+        var patron = Assert.Single(data.For(WrappedTestData.Year(2026)).Awards.All, a => a.Key == "patron");
+
+        Assert.Equal(Bob, patron.Member.Id);
+        Assert.Equal(title, patron.Title);
+        Assert.Equal(reason, patron.Reason);
+        Assert.Equal(emoteId is null ? null : new WrappedEmoteDto(emote, emoteId, false), patron.Emote);
     }
 
     // A thousand ordinary messages last year and two hundred this year, the same filler in both:

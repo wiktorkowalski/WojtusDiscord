@@ -272,11 +272,12 @@ export function QuoteCard({ quote, guildId, variant, withYear = false, channels 
 }
 
 // The meme itself, as large as the slide allows. The thumbnail route answers 404 or 503 in
-// normal use, so a failed image becomes a line of text instead of a broken icon.
+// normal use, so a failed image becomes a line of text in a small box instead of a broken icon
+// in a big empty one.
 export function MemeImage({ attachmentId }: { attachmentId: string }) {
   const [failed, setFailed] = useState(false)
   return (
-    <div className="wr-meme">
+    <div className={`wr-meme${failed ? ' is-failed' : ''}`}>
       {failed ? (
         <span>obrazek został na Discordzie</span>
       ) : (

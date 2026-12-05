@@ -1839,6 +1839,13 @@
   text-align: center;
 }
 
+/* No picture: a note as tall as its text, and the room the picture would take goes under it,
+   so the rest of the slide stays at the bottom where it always is. */
+.wr-meme.is-failed {
+  flex: 0 0 auto;
+  margin-bottom: auto;
+}
+
 /* ---- Awards gala ---- */
 
 .wr-gala {

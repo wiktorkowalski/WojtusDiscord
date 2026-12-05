@@ -93,7 +93,8 @@ internal sealed class WrappedTextStats
             + "osoba osoby nikt wszystkiego wszystkim kazda kazde zalezy wyglada dziala widac slychac kolo strone strony "
             + "koniec poczatek chwile chwila chwili moment momencie tydzien tygodnia tygodniu miesiac miesiaca rok lata "
             + "godzine godziny godzin minut minuty fakt faktycznie sens sensie racja racje pytanie ilosc liczba ciekawe "
-            + "samo same sami")
+            + "samo same sami chetnie chetny chetna chetni chetnych uwaga szalu najbardziej najlepiej najgorzej najwiecej "
+            + "najmniej najczesciej")
             .Split(' '),
     ];
 
@@ -273,6 +274,11 @@ internal sealed class WrappedTextStats
             && (known.ContainsKey(folded[..^3]) || WrappedText.IsStopWord(folded[..^3])))
             return true;
 
+        // "jedziemy" -> "jedzie", "gramy" -> "gra", "grajmy" -> "graj". "filmy" and "problemy"
+        // have no such word behind them, and "znajomy" does not end the way a verb does.
+        if (folded.EndsWith("my", StringComparison.Ordinal) && folded[^3] is 'a' or 'e' or 'i' or 'y' or 'j' && known.ContainsKey(folded[..^2]))
+            return true;
+
         // "zgadzam" -> "zgadza". The short ones never get here: "spam" next to "spać" stays.
         if (folded.EndsWith("am", StringComparison.Ordinal) && (known.ContainsKey(folded[..^1]) || known.ContainsKey(folded[..^1] + "c")))
             return true;
@@ -291,6 +297,12 @@ internal sealed class WrappedTextStats
         return last is 'i' or 'y'
             && (known.ContainsKey(folded + "c") || known.ContainsKey(folded + "ec") || known.ContainsKey(folded[..^1] + "ec"));
     }
+
+    // No year is "the year of ostatnio", and none is "the year of najlepszego": the wishes and
+    // the superlatives ("najlepszy", "największa") come back every month.
+    private static bool IsFiller(string folded) =>
+        NotTopics.Contains(folded)
+        || (folded.Length >= 8 && folded.StartsWith("naj", StringComparison.Ordinal) && folded.Contains("sz", StringComparison.Ordinal));
 
     // "kuby", "kubie", "wiktorowi": a name stem with an ending of a few letters.
     private bool IsName(string word) =>
@@ -924,7 +936,7 @@ internal sealed class WrappedTextStats
         // A year of a few thousand words cannot ask for ten messages.
         var minMessages = (int)Math.Clamp(corpus.Total / 1500, 6, 10);
         var ranked = corpus.Words
-            .Where(w => w.Value >= minMessages && corpus.AuthorsOf[w.Key].Count >= 3 && Topical(w.Key) && !NotTopics.Contains(w.Key))
+            .Where(w => w.Value >= minMessages && corpus.AuthorsOf[w.Key].Count >= 3 && Topical(w.Key) && !IsFiller(w.Key))
             .Where(w => corpus.AuthorsOf[w.Key].Max(a => corpus.ByAuthor[a][w.Key]) <= 0.5 * w.Value)
             .Select(w => (
                 Word: w.Key,
@@ -976,7 +988,7 @@ internal sealed class WrappedTextStats
                 continue;
 
             candidates.AddRange(own.Words
-                .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && Topical(w.Key) && !NotTopics.Contains(w.Key))
+                .Where(w => w.Value >= 3 && own.AuthorsOf[w.Key].Count >= 2 && Topical(w.Key) && !IsFiller(w.Key))
                 .Select(w => (
                     month.Key,
                     w.Key,

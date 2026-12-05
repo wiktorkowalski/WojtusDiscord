@@ -84,6 +84,11 @@ export function fromPeople(n: number): string {
   return `od${NBSP}${nf(n)}${NBSP}${n === 1 ? 'osoby' : 'osób'}`
 }
 
+/** "z 44 tygodni": the genitive again, for "18 z 44 tygodni". */
+export function ofWeeks(n: number): string {
+  return `z${NBSP}${nf(n)}${NBSP}${n === 1 ? 'tygodnia' : 'tygodni'}`
+}
+
 export function usd(n: number): string {
   return `${n < 10 ? n.toFixed(2).replace('.', ',') : dec(n)}${NBSP}$`
 }

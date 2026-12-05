@@ -316,11 +316,13 @@ internal sealed class WrappedAwards
         {
             var counts = emote.GroupBy(r => r.ReactorId).ToDictionary(g => g.Key, g => g.Count());
             var total = emote.Count();
+            // A custom emote is named in the title and drawn next to it, so the reason does not
+            // spell ":name:" out: on a slide that reads like a template nobody filled in.
             var sample = emote.First().Emote;
-            var name = sample.Id is null ? sample.Name : $":{sample.Name}:";
-            awards.Add(new Definition($"patron:{emote.Key}", $"Patron {name}", sample.Id is null ? sample.Name : "🏅", 2, true, p =>
+            var which = sample.Id is null ? sample.Name : "tej emotki";
+            awards.Add(new Definition($"patron:{emote.Key}", $"Patron {sample.Name}", sample.Id is null ? sample.Name : "🏅", 2, true, p =>
                 counts.TryGetValue(p.Id, out var own) && own >= 15 && own >= 0.4 * total
-                    ? new(Ratio(own, total), $"{Number(own)} z {Number(total)} użyć {name} to jedna osoba.")
+                    ? new(Ratio(own, total), $"{Number(own)} z {Number(total)} użyć {which} to jedna osoba.")
                     : null)
             { Emote = sample.Id is null ? null : sample });
         }

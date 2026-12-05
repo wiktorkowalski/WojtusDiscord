@@ -1182,7 +1182,7 @@ function memes(d: WrappedPersonal): SlideSpec | null {
         <div className="wr-chips">
           {m.franchise !== null && <Chip tone="solid">uniwersum: {clip(m.franchise, 18)}</Chip>}
           {tags.slice(0, 4).map((tag) => (
-            <Chip key={tag}>{clip(tag, 16)}</Chip>
+            <Chip key={tag}>{clip(tag, 24)}</Chip>
           ))}
         </div>
       )}
