@@ -107,7 +107,7 @@ internal sealed class WrappedTextStats
             + "siedza czeka czekam czekasz szuka szukam kupi kupie kupisz mogl mogla mogli moglem moglam szedl szla szlo szli "
             + "poszedl poszla poszlo poszli przyszedl przyszla przyszlo przyszli wyszedl wyszla wyszlo wyszli doszedl doszla "
             + "doszlo doszli wszedl weszla weszlo weszli przeszedl przeszla przeszlo przeszli zaszlo zeszlo odszedl odeszla "
-            + "dzieje dzialo przepraszam pozdrawiam zapraszam polecam dziekuje")
+            + "dzieje dzialo przepraszam pozdrawiam zapraszam polecam dziekuje brzmi brzmia")
             .Split(' '),
     ];
 
@@ -523,9 +523,14 @@ internal sealed class WrappedTextStats
                     && !IsVerbForm(form, _typed.Value.Spellings.GetValueOrDefault(form, form)))
                 .OrderByDescending(form => known[form])
                 .ThenBy(form => form, StringComparer.Ordinal)
-                .FirstOrDefault();
-            if (named is not null)
-                return named;
+                .ToList();
+
+            // "mody" are many of a "mod" where the server says "moda" too ("nie ma tego moda"): by
+            // the rule for a word in "-a" that one is a case of "mod" itself.
+            if (named.Contains(stem) && named.Contains(stem + "a") && known[stem] * 2 >= known[stem + "a"])
+                return stem;
+            if (named.Count > 0)
+                return named[0];
         }
 
         return folded;

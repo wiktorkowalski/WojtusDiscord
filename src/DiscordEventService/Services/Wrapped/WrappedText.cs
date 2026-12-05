@@ -289,7 +289,7 @@ internal static partial class WrappedText
             + "czegos czemus czyms jakiegos jakiejs jakims kazdego kazdej kazdym kazdemu swoj swoja swojego swojej swoim "
             + "swoich swoimi moich moimi mojego mojej twojego twojej siebie coz otoz zreszta jusz wogole napewno narazie "
             + "poprostu wkoncu wsumie odrazu przynajmniej conajmniej bynajmniej niezbyt zbyt nieco wrecz niemal ledwo "
-            + "ledwie wlasciwie okay okey okej oke oki oks osz pare paru min godz sek tys "
+            + "ledwie wlasciwie okay okey okej oke oki oks osz pare paru min godz sek tys yup yep nah "
             // An emote called by its name, without the colons.
             + "joy sob rofl").Split(' ', StringSplitOptions.RemoveEmptyEntries),
     ];

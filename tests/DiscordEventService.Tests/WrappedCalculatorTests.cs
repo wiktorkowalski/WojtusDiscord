@@ -346,6 +346,30 @@ public sealed class WrappedCalculatorTests
         Assert.Equal(["rollback"], words?.WordOfYearRunnersUp);
     }
 
+    // "mody" may be many of a "mod" or a case of "moda". The server's history decides, and
+    // "moda" has to be well ahead: next to a "mod" said half as often it is "tego moda", a case itself.
+    [Theory]
+    [InlineData(10, 15, "mod")]
+    [InlineData(3, 20, "moda")]
+    [InlineData(0, 20, "moda")]
+    [InlineData(10, 0, "mod")]
+    public void ServerWords_AWordWithTwoDictionaryForms_TakesTheOneTheServerMeans(int bare, int withA, string shown)
+    {
+        var (data, authors, last, now) = TwoYearsOfFiller();
+        for (var i = 0; i < bare; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(7), "mod to");
+        for (var i = 0; i < withA; i++)
+            data.Message(authors[i % 4], General, last.AddDays(i).AddMinutes(8), "moda to");
+        for (var i = 0; i < 12; i++)
+            data.Message(authors[i % 4], General, now.AddDays(i).AddMinutes(1), "mody to");
+        for (var i = 0; i < 9; i++)
+            data.Message(authors[i % 3], General, now.AddDays(i).AddMinutes(2), "znowu rollback");
+
+        var words = data.For(WrappedTestData.Year(2026)).Text.ServerWords();
+
+        Assert.Equal(shown, words?.WordOfYear);
+    }
+
     [Fact]
     public void ServerWords_TheWordOfTheYear_CountsItsDictionaryFormWithIt()
     {
