@@ -1,5 +1,8 @@
-import { Routes, Route } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { Outlet, Route, Routes } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { AuthGate, ProfileProvider, TopBar } from './ui'
+import { authApi } from './api/authApi'
 import Overview from './pages/Overview'
 import Timeline from './pages/Timeline'
 import Stats from './pages/Stats'
@@ -9,14 +12,48 @@ import Tables from './pages/Tables'
 import RawExplorer from './pages/RawExplorer'
 import Placeholder from './components/Placeholder'
 
+// Its own chunk: nobody but an admin ever downloads the Wrapped code.
+const WrappedPage = lazy(() => import('./wrapped/WrappedPage'))
+
 // The redesigned shell: a sticky TopBar nav + a profile slide-over (ProfileProvider)
 // available to every page. Page bodies own their own layout/padding.
+function Shell() {
+  return (
+    <ProfileProvider>
+      <TopBar />
+      <Outlet />
+    </ProfileProvider>
+  )
+}
+
+// Wojtuś Wrapped is hidden for now: a full-screen story outside the shell, mounted for an
+// admin only. Anybody else gets exactly what an unknown address gives, so the page does not
+// give itself away. The real guard is the Admin policy on /api/wrapped; this one only keeps
+// the page out of sight.
+function WrappedGate() {
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: authApi.me, staleTime: 60_000 })
+  if (!me?.isAdmin) {
+    return (
+      <ProfileProvider>
+        <TopBar />
+        <Placeholder title="Not found" />
+      </ProfileProvider>
+    )
+  }
+  return (
+    <Suspense fallback={null}>
+      <WrappedPage />
+    </Suspense>
+  )
+}
+
 function App() {
   return (
     <AuthGate>
-      <ProfileProvider>
-        <TopBar />
-        <Routes>
+      <Routes>
+        <Route path="/wrapped" element={<WrappedGate />} />
+        <Route path="/wrapped/:period" element={<WrappedGate />} />
+        <Route element={<Shell />}>
           <Route path="/" element={<Overview />} />
           <Route path="/timeline" element={<Timeline />} />
           <Route path="/stats" element={<Stats />} />
@@ -25,8 +62,8 @@ function App() {
           <Route path="/tables" element={<Tables />} />
           <Route path="/raw" element={<RawExplorer />} />
           <Route path="*" element={<Placeholder title="Not found" />} />
-        </Routes>
-      </ProfileProvider>
+        </Route>
+      </Routes>
     </AuthGate>
   )
 }

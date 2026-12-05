@@ -8,6 +8,7 @@ using DiscordEventService.Jobs;
 using DiscordEventService.Services;
 using DiscordEventService.Services.Conversation;
 using DiscordEventService.Services.MemeIndexing;
+using DiscordEventService.Services.Wrapped;
 using DotNetEnv;
 using DSharpPlus;
 using Hangfire;
@@ -206,6 +207,10 @@ builder.Services.AddScoped<MemeAnnotationImportService>();
 builder.Services.AddScoped<MemeBenchmarkJob>();
 builder.Services.AddScoped<MemeIndexingJob>();
 builder.Services.AddScoped<MemeIndexSweepJob>();
+
+// Wojtuś Wrapped: one in-memory load of the guild's history, shared by every request (WrappedService).
+builder.Services.AddScoped<WrappedDatasetLoader>();
+builder.Services.AddSingleton<IWrappedService, WrappedService>();
 
 // Conversational assistant (#238, ADR-0006, ADR-0007): the MEAI IChatClient over the Claude API.
 // Registers the singleton chat client in the root container; the

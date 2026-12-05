@@ -43,6 +43,9 @@ const NAV: NavSpec[] = [
   { to: '/raw', name: 'Raw events', icon: 'raw' },
 ]
 
+// Wojtuś Wrapped is hidden for now: only an admin gets the link (and the route, see App.tsx).
+const WRAPPED: NavSpec = { to: '/wrapped', name: 'Wrapped', icon: 'crown' }
+
 function navLinkStyle(isActive: boolean): CSSProperties {
   return {
     display: 'flex',
@@ -72,6 +75,7 @@ export function TopBar() {
   const { data: guild } = useQuery({ queryKey: ['guild'], queryFn: guildApi.get })
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: authApi.me, staleTime: 60_000 })
 
+  const nav = me?.isAdmin ? [...NAV, WRAPPED] : NAV
   const online = guild?.online ?? []
   const onlineShown = online.slice(0, 6)
 
@@ -122,7 +126,7 @@ export function TopBar() {
       </div>
 
       <nav style={{ display: 'flex', gap: 2, marginLeft: 12, minWidth: 0, overflowX: 'auto' }}>
-        {NAV.map(({ to, name, icon, end }) => (
+        {nav.map(({ to, name, icon, end }) => (
           <NavLink key={to} to={to} end={end} style={({ isActive }) => navLinkStyle(isActive)}>
             {({ isActive }) => (
               <>

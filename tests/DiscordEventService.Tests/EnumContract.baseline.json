@@ -237,5 +237,21 @@
   "DiscordEventService.Services.MemeIndexing.MemePersonEvidence": {
     "NameVisible": 0,
     "WidelyRecognized": 1
+  },
+  "DiscordEventService.Services.Wrapped.LaughFamily": {
+    "Beka": 8,
+    "Emoji": 16,
+    "Emoticon": 32,
+    "Haha": 2,
+    "Lol": 4,
+    "None": 0,
+    "Xd": 1
+  },
+  "DiscordEventService.Services.Wrapped.WrappedMessageStats\u002BBucket": {
+    "Evening": 3,
+    "Night": 0,
+    "Rest": 4,
+    "Weekend": 2,
+    "Work": 1
   }
 }
