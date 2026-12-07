@@ -7,8 +7,10 @@ that passed review: each one was consistent with the repo and wrong about the ou
 ## DSharpPlus (nightly builds)
 
 - A `DSharpPlus` / `DSharpPlus.Commands` version bump: read the upstream diff between the
-  two nightlies (`gh api repos/DSharpPlus/DSharpPlus/compare/<old>...<new>`). Check
-  connect / disconnect / dispose order against `DiscordHostedService.StopAsync` and DI
+  two nightlies. Nightlies have no git tags: take each one's commit from its nuspec
+  (`https://api.nuget.org/v3-flatcontainer/dsharpplus/<version>/dsharpplus.nuspec`,
+  `<repository commit="...">`), then `gh api repos/DSharpPlus/DSharpPlus/compare/<old-sha>...<new-sha>`.
+  Check connect / disconnect / dispose order against `DiscordHostedService.StopAsync` and DI
   dispose. #515 → #518: nightly-02624 made `Dispose` disconnect again after `StopAsync`,
   so every stop logged a Fatal and exited 134.
 - A new `DiscordClientBuilder` call (`ConfigureLogging`, `ConfigureServices`, ...): read
