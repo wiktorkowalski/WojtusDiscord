@@ -9,7 +9,7 @@
 # What it manages on orion (the shared stack in ~/monitoring reads these directories):
 #   grafana/dashboards/wojtusdiscord/*.json -> /srv/observability/dashboards/wojtusdiscord/
 #       Grafana re-reads the folder; no restart.
-#   prometheus/wojtusdiscord-alerts.yml     -> /srv/observability/rules/   (promtool check, then SIGHUP)
+#   prometheus/wojtusdiscord-alerts.yml     -> /srv/observability/rules/   (promtool check, then SIGHUP via docker exec)
 #
 # Not managed here: the stack itself (Prometheus, Loki, Tempo, Grafana, Alloy, blackbox, scrape jobs,
 # datasources) lives by hand in ~/monitoring on orion, and the bot compose is deploy/docker-compose.yml.
@@ -52,7 +52,9 @@ if ! ssh "$HOST" "docker run --rm -v ~/monitoring/prometheus:/etc/prometheus:ro 
   echo "promtool rejected the config on orion; previous alert file restored (or the new one removed), nothing reloaded" >&2
   exit 1
 fi
-ssh "$HOST" "docker kill -s HUP monitoring-prometheus-1 > /dev/null"
+# Not `docker kill -s HUP`: Docker then marks the running container as manually stopped, and
+# `restart: unless-stopped` does not start it after a host reboot (orion, 2026-12-22).
+ssh "$HOST" "docker exec monitoring-prometheus-1 kill -HUP 1"
 sleep 20
 ssh "$HOST" "docker run --rm --network observability curlimages/curl:latest -s http://prometheus:9090/api/v1/rules" | python3 -c '
 import json, sys
