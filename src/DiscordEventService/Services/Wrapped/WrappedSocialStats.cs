@@ -314,7 +314,7 @@ internal sealed class WrappedSocialStats
             b.Kind,
             (int)(links.Replies.GetValueOrDefault((userId, b.Other)) + links.Replies.GetValueOrDefault((b.Other, userId))),
             (int)(links.Mentions.GetValueOrDefault((userId, b.Other)) + links.Mentions.GetValueOrDefault((b.Other, userId))),
-            (int)links.Near.GetValueOrDefault((userId, b.Other)),
+            SharedConversations(userId, b.Other),
             (int)links.Given.GetValueOrDefault((userId, b.Other)),
             (int)links.Given.GetValueOrDefault((b.Other, userId)),
             WrappedSlice.Hours(_voice.TogetherSeconds(userId, b.Other)))).ToList();
@@ -368,7 +368,7 @@ internal sealed class WrappedSocialStats
                 Math.Round(strength / pairs[0].Strength, 3),
                 (int)(links.Replies.GetValueOrDefault((first, second)) + links.Replies.GetValueOrDefault((second, first))),
                 (int)(links.Given.GetValueOrDefault((first, second)) + links.Given.GetValueOrDefault((second, first))),
-                (int)Math.Max(links.Near.GetValueOrDefault((first, second)), links.Near.GetValueOrDefault((second, first))),
+                SharedConversations(first, second),
                 WrappedSlice.Hours(_voice.TogetherSeconds(first, second))));
             if (duos.Count == 5)
                 break;
@@ -376,6 +376,9 @@ internal sealed class WrappedSocialStats
 
         return duos;
     }
+
+    private int SharedConversations(ulong first, ulong second) =>
+        _conversations.Value.Count(c => c.Authors.Contains(first) && c.Authors.Contains(second));
 
     private bool Touches(ulong user, ulong other)
     {

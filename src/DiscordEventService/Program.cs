@@ -331,7 +331,16 @@ BotMetrics.BootPhaseFinished("backfill_sweep", Stopwatch.GetElapsedTime(sweepSta
 // swallows /api, /health, /metrics, or /hangfire.
 app.UseForwardedHeaders();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// index.html names the hashed chunks of one build, so the browser must ask for it every time.
+var shellFiles = new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        if (ctx.File.Name == "index.html")
+            ctx.Context.Response.Headers.CacheControl = "no-cache";
+    }
+};
+app.UseStaticFiles(shellFiles);
 
 // One Information line per request to the API, with the trace id. After the static files (they
 // answer before this runs) and inside the request activity.
@@ -393,6 +402,6 @@ app.MapMemeAnnotationImportEndpoints();
 // SPA fallback — LAST so it only catches client-side routes (any non-/api,
 // non-/health, non-/metrics, non-/hangfire GET) and serves index.html for deep links.
 // A mapped endpoint wins over this catch-all, so /metrics never answers with index.html.
-app.MapFallbackToFile("index.html").AllowAnonymous();
+app.MapFallbackToFile("index.html", shellFiles).AllowAnonymous();
 
 app.Run();

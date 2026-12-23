@@ -195,7 +195,7 @@ function rhythm(d: WrappedServer): SlideSpec | null {
           r.nightShare >= 0.02 && { value: pct(r.nightShare), label: 'wiadomości między północą a piątą' },
           r.latestNightLocal !== null && {
             value: localTime(r.latestNightLocal),
-            label: `najpóźniejsza nocna: ${localDay(r.latestNightLocal)}`,
+            label: `najpóźniejsza nocna: ${localDay(r.latestNightLocal, d.period.year === null)}`,
           },
         ]}
         max={4}
@@ -347,7 +347,7 @@ function records(d: WrappedServer): SlideSpec | null {
               {record.isNew && <NewBadge />}
             </span>
             <small>
-              {RECORD[record.kind].unit}
+              {RECORD[record.kind].unit(record.value)}
               {record.local !== null && ` · ${record.kind === 'season' ? record.local : localDay(record.local, !record.isNew)}`}
               {!record.isNew && record.bestInPeriod !== null && record.bestInPeriod > 0 && ` · w tym roku: ${nf(record.bestInPeriod)}`}
             </small>
@@ -359,9 +359,9 @@ function records(d: WrappedServer): SlideSpec | null {
         items={[
           reached !== null && {
             value: `${nf(reached.number)}.`,
-            label: `wiadomość serwera: ${reached.author.name}, ${utcDay(reached.atUtc)}`,
+            label: `wiadomość serwera: ${reached.author.name}, ${utcDay(reached.atUtc, d.period.year === null)}`,
           },
-          m !== null && {
+          m !== null && !d.period.isComplete && {
             value: nf(m.next),
             label: m.nextEstimateUtc !== null ? `następny próg, prognoza: ${utcMonthYear(m.nextEstimateUtc)}` : 'następny próg do zdobycia',
           },
@@ -406,7 +406,7 @@ function cohorts(d: WrappedServer): SlideSpec | null {
       {c.oldGuard.length > 0 && (
         <div>
           <p className="wr-note" style={{ marginBottom: '0.45em' }}>
-            Stara gwardia, dalej na posterunku:
+            {d.period.year === null ? 'Stara gwardia:' : 'Stara gwardia, dalej na posterunku:'}
           </p>
           <Avatars members={c.oldGuard} max={8} size="2em" />
         </div>
@@ -777,7 +777,7 @@ function voice(d: WrappedServer): SlideSpec | null {
       {g !== null && (
         <div>
           <p className="wr-note" style={{ marginBottom: '0.45em' }}>
-            Największa posiadówka: {count(g.size, N.person)} naraz, {utcDay(g.atUtc)}, {g.channelName}
+            Największa posiadówka: {count(g.size, N.person)} naraz, {utcDay(g.atUtc, d.period.year === null)}, {g.channelName}
           </p>
           <Avatars members={g.people} max={9} size="1.9em" />
         </div>
@@ -858,7 +858,7 @@ function games(d: WrappedServer): SlideSpec | null {
         Gra {era(d)}: {clip(top.name, 24)}.
       </h2>
       <p className="wr-p">
-        {count(top.players, N.player)}, {hours(top.hours)}. Nikt się nie umawiał, wszyscy tam byli.
+        {count(top.players, N.player)}, {hours(top.activeHours)}. Nikt się nie umawiał, wszyscy tam byli.
       </p>
       <div className="wr-air" />
       <Rows
@@ -866,7 +866,7 @@ function games(d: WrappedServer): SlideSpec | null {
           key: game.name,
           label: game.name,
           value: game.players,
-          text: `${game.players} os. · ${hours(game.hours)}`,
+          text: `${game.players} os. · ${hours(game.activeHours)}`,
           accent: i === 0,
         }))}
       />
@@ -874,7 +874,7 @@ function games(d: WrappedServer): SlideSpec | null {
       {squad !== null && (
         <div>
           <p className="wr-note" style={{ marginBottom: '0.45em' }}>
-            Pełny skład: {count(squad.size, N.person)} naraz w {clip(squad.game, 22)}, {utcDay(squad.atUtc)}
+            Pełny skład: {count(squad.size, N.person)} naraz w {clip(squad.game, 22)}, {utcDay(squad.atUtc, d.period.year === null)}
           </p>
           <Avatars members={squad.players} max={8} size="1.9em" />
         </div>

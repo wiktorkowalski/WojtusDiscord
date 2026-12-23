@@ -267,9 +267,20 @@ public sealed class WrappedTextTests
 
     [Theory]
     [InlineData("depresja", true)]
+    [InlineData("depresyjne", true)]
     [InlineData("umarl", true)]
+    [InlineData("zmarl", true)]
+    [InlineData("umrze", true)]
+    [InlineData("zmarnowac", false)]
     [InlineData("rak", true)]
+    [InlineData("rakiem", true)]
     [InlineData("rakieta", false)]
+    [InlineData("zachorowal", true)]
+    [InlineData("psychoterapia", true)]
+    [InlineData("rozwiedli", true)]
+    [InlineData("rozwiodl", true)]
+    [InlineData("dlugu", true)]
+    [InlineData("dlugopis", false)]
     [InlineData("kot", false)]
     public void IsSensitive_FlagsAMessageByOneWord(string folded, bool sensitive)
     {

@@ -159,6 +159,16 @@ internal static class DashboardAuth
                 o.Scope.Clear();
                 o.Scope.Add("identify");
                 o.SaveTokens = false;
+                // A cancelled or expired login goes back to the login screen, not to an empty 500 page.
+                o.Events.OnRemoteFailure = ctx =>
+                {
+                    ctx.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger(typeof(DashboardAuth).FullName!)
+                        .LogWarning("Discord login failed: {Reason}", ctx.Failure?.Message);
+                    ctx.Response.Redirect("/");
+                    ctx.HandleResponse();
+                    return Task.CompletedTask;
+                };
                 o.Events.OnCreatingTicket = async ctx =>
                 {
                     var userId = UserId(ctx.Principal!);

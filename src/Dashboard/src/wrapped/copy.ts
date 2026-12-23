@@ -1,6 +1,7 @@
 // Polish names and one-liners for every label the API sends as a key. Voice: Wojtuś the bot,
 // first person, a light roast: fact, jab at the habit, warm landing. No gendered past tense
 // about the viewer (present tense and noun phrases only); titles are nouns.
+import { N, plural } from './plural'
 import type {
   WrappedArchetype,
   WrappedBondKind,
@@ -98,7 +99,7 @@ export const LOYALTY: Record<WrappedLoyalty, Line> = {
 export const DEVICE: Record<WrappedDeviceLabel, Line> = {
   phone: { title: 'Kciuki ze Stali', line: 'Głównie z telefonu.' },
   desktop: { title: 'Stacjonarka', line: 'Głównie z komputera. Fotel pamięta wszystko.' },
-  both: { title: 'Dwa Ekrany', line: 'Komputer i telefon naraz. Nie uciekniesz sam sobie.' },
+  both: { title: 'Dwa Ekrany', line: 'Komputer i telefon naraz. Przed sobą nie uciekniesz.' },
   browser: { title: 'Karta w Przeglądarce', line: 'Discord w zakładce, między mailem a kotami.' },
 }
 
@@ -136,17 +137,17 @@ export const EPOCH: Record<WrappedEpoch, string> = {
 
 interface RecordCopy {
   title: string
-  unit: string
+  unit: (n: number) => string
 }
 
 export const RECORD: Record<WrappedRecordKind, RecordCopy> = {
-  hour: { title: 'Rekord godziny', unit: 'wiadomości w 60 minut' },
-  day: { title: 'Rekord dnia', unit: 'wiadomości jednego dnia' },
-  turnout: { title: 'Frekwencja', unit: 'osób jednego dnia' },
-  streak: { title: 'Seria', unit: 'dni z rzędu' },
-  reactors: { title: 'Owacja', unit: 'osób pod jedną wiadomością' },
-  season: { title: 'Sezon życia', unit: 'wiadomości jednej osoby w rok' },
-  flood: { title: 'Potop', unit: 'wiadomości jednej osoby w dzień' },
+  hour: { title: 'Rekord godziny', unit: (n) => `${plural(n, N.message)} w 60 minut` },
+  day: { title: 'Rekord dnia', unit: (n) => `${plural(n, N.message)} jednego dnia` },
+  turnout: { title: 'Frekwencja', unit: (n) => `${plural(n, N.person)} jednego dnia` },
+  streak: { title: 'Seria', unit: (n) => `${plural(n, N.day)} z rzędu` },
+  reactors: { title: 'Owacja', unit: (n) => `${plural(n, N.person)} pod jedną wiadomością` },
+  season: { title: 'Sezon życia', unit: (n) => `${plural(n, N.message)} jednej osoby w rok` },
+  flood: { title: 'Potop', unit: (n) => `${plural(n, N.message)} jednej osoby w dzień` },
 }
 
 export const BOND: Record<WrappedBondKind, string> = {

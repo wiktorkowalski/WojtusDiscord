@@ -43,6 +43,17 @@ public sealed class DashboardAuthTests
         Assert.StartsWith("/auth/login?returnUrl=", response.Headers.Location!.PathAndQuery);
     }
 
+    [Theory]
+    [InlineData("/auth/callback?error=access_denied&state=x")]
+    [InlineData("/auth/callback?code=x&state=expired")]
+    public async Task FailedLogin_GoesBackToTheLoginScreen(string callback)
+    {
+        await using var host = await StartAsync();
+        var response = await host.Client.GetAsync(callback);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/", response.Headers.Location!.OriginalString);
+    }
+
     [Fact]
     public async Task Anonymous_HealthMetricsMeAndShell_AreReachable()
     {

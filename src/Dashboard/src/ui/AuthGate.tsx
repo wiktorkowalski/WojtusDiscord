@@ -50,7 +50,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [queryClient])
 
   if (isPending) return null
-  if (isError) return <Screen>Nie udało się sprawdzić logowania. Odśwież stronę.</Screen>
+  // A failed refetch keeps the last answer: the app stays open.
+  if (isError && me === undefined) return <Screen>Nie udało się sprawdzić logowania. Odśwież stronę.</Screen>
 
   if (me === null)
     return (

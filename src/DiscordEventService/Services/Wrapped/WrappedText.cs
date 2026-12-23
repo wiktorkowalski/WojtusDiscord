@@ -222,6 +222,11 @@ internal static partial class WrappedText
 
     public static bool IsSensitive(IEnumerable<string> folded) => folded.Any(t => Sensitive().IsMatch(t));
 
+    public static bool IsSensitive(string content) =>
+        IsSensitive(Word().Matches(content.ToLowerInvariant()).Select(m => Fold(m.Value)));
+
+    public static string MaskSpoilers(string content) => Spoiler().Replace(content, "▇▇▇");
+
     // Words no slide ever shows as somebody's word, however often they were typed.
     public static bool IsSlur(string folded) => Slur().IsMatch(folded);
 
@@ -365,6 +370,6 @@ internal static partial class WrappedText
     [GeneratedRegex(@"^(?:peda[lł]|pedzi|ciot|czarnuch|nigg|niga|nigers|murzyn|zyd|cygan|kalek|downa?$|downie$|szmat|dziwk)")]
     private static partial Regex Slur();
 
-    [GeneratedRegex(@"^(?:umar|umier|pogrzeb|szpital|chorob|rak$|raka$|nowotw|depresj|samoboj|zwolni|rozsta|rozwod|dlug$|dlugi$|kredyt|terap|psychiat|smierc)")]
+    [GeneratedRegex(@"^(?:umar|umier|umrz|umre$|zmarl|pogrzeb|szpital|chorob|zachorow|rak(?:a|u|iem)?$|nowotw|depresj|depresyj|samoboj|zwolni|rozsta|rozwod|rozwied|rozwiod|dlug(?:i|u|ow|om|iem|ach|ami)?$|kredyt|(?:psycho|chemio)?terap|psychiat|smierc)")]
     private static partial Regex Sensitive();
 }

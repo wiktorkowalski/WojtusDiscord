@@ -70,6 +70,7 @@ export default function WrappedPage() {
     enabled: period !== null,
     staleTime: FIVE_MINUTES,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   })
 
@@ -96,6 +97,7 @@ export default function WrappedPage() {
     enabled: period !== null && view === 'me' && memberId !== null && !index.isPending,
     staleTime: FIVE_MINUTES,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   })
 
@@ -142,7 +144,8 @@ export default function WrappedPage() {
       )
     }
     if (period === null || index.isPending || server.isPending) return single('loading', <Loading />)
-    if (server.isError) {
+    // No data, not isError: a failed refetch must not throw a running story away.
+    if (server.data === undefined) {
       return isNotFound(server.error)
         ? single(
             'missing',
@@ -167,7 +170,7 @@ export default function WrappedPage() {
     const own = memberId !== null && memberId === myId
 
     if (personal.isPending) return single('loading', <Loading />)
-    if (personal.isError) {
+    if (personal.data === undefined) {
       return isNotFound(personal.error)
         ? single(
             'blank',
@@ -197,12 +200,10 @@ export default function WrappedPage() {
     myId,
     period,
     server.isPending,
-    server.isError,
     server.error,
     server.data,
     view,
     personal.isPending,
-    personal.isError,
     personal.error,
     personal.data,
     defaultPeriod,
