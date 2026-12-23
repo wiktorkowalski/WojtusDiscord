@@ -262,11 +262,15 @@ public sealed class StatsControllerTests(PostgresFixture fixture) : IClassFixtur
         var live = Reaction(Alice, 742554855180206203UL, 1UL, "twin", null);
         var historic = Reaction(Alice, 742554855180206203UL, 1UL, "historic", null);
         historic.EventType = ReactionEventType.Backfilled;
-        _db.ReactionEvents.AddRange(live, twin, historic);
+        var renamed = Reaction(Alice, 742554855180206203UL, 1UL, "kekw", 55UL);
+        renamed.EventType = ReactionEventType.Backfilled;
+        var namesake = Reaction(Alice, 742554855180206203UL, 1UL, "kek", 77UL);
+        namesake.EventType = ReactionEventType.Backfilled;
+        _db.ReactionEvents.AddRange(live, twin, historic, Reaction(Alice, 742554855180206203UL, 1UL, "kek", 55UL), renamed, namesake);
         await _db.SaveChangesAsync();
 
-        Assert.Equal(totalBefore + 2, (await controller.Overview(new FixedMemeIndexSummaryReader(), default)).Value!.TotalReactions);
-        Assert.Equal(emojisBefore + 2, (await controller.TopEmojis(default)).Value!.Sum(e => e.Count));
+        Assert.Equal(totalBefore + 4, (await controller.Overview(new FixedMemeIndexSummaryReader(), default)).Value!.TotalReactions);
+        Assert.Equal(emojisBefore + 4, (await controller.TopEmojis(default)).Value!.Sum(e => e.Count));
     }
 
     private static MessageEntity Message(Guid authorId, Guid channelId, Guid guildId, ulong discordId) => new MessageEntity

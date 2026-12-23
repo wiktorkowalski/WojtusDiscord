@@ -9,6 +9,7 @@ internal static class ReactionEventQueryExtensions
     // not net-of-removals — fine for the stats views.
     // The weekly backfill writes a Backfilled row for a live reaction that is still on the message, so a
     // Backfilled row counts only when no Added row holds the same reaction. Call it on the whole set.
+    // A custom emote is its id, because it can be renamed; a Unicode emoji (id null or 0) is its name.
     public static IQueryable<ReactionEventEntity> WherePresent(this IQueryable<ReactionEventEntity> reactions) =>
         reactions.Where(r =>
             r.EventType == ReactionEventType.Added
@@ -16,5 +17,6 @@ internal static class ReactionEventQueryExtensions
                 live.EventType == ReactionEventType.Added
                 && live.MessageDiscordId == r.MessageDiscordId
                 && live.UserDiscordId == r.UserDiscordId
-                && live.EmoteName == r.EmoteName)));
+                && (live.EmoteDiscordId ?? 0) == (r.EmoteDiscordId ?? 0)
+                && ((live.EmoteDiscordId ?? 0) == 0 ? live.EmoteName : "") == ((r.EmoteDiscordId ?? 0) == 0 ? r.EmoteName : ""))));
 }

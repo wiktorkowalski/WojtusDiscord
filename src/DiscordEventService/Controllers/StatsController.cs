@@ -32,7 +32,9 @@ public sealed class StatsController(DiscordDbContext db) : ControllerBase
             WHERE live.event_type = 0
               AND live.message_discord_id = reaction_events.message_discord_id
               AND live.user_discord_id = reaction_events.user_discord_id
-              AND live.emote_name = reaction_events.emote_name)))
+              AND COALESCE(live.emote_discord_id, 0) = COALESCE(reaction_events.emote_discord_id, 0)
+              AND CASE WHEN COALESCE(live.emote_discord_id, 0) = 0 THEN live.emote_name ELSE '' END
+                = CASE WHEN COALESCE(reaction_events.emote_discord_id, 0) = 0 THEN reaction_events.emote_name ELSE '' END)))
         """;
 
     // List-size tuning knobs for the dashboard endpoints.
