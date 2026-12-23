@@ -3,6 +3,7 @@ using DiscordEventService.Configuration;
 using DiscordEventService.Infrastructure;
 using DiscordEventService.Services.Conversation;
 using DiscordEventService.Services.EventHandlers;
+using DiscordEventService.Services.GatewayFrames;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
 using DSharpPlus.Commands;
@@ -68,6 +69,7 @@ internal static class DiscordClientRegistration
         clientBuilder.ConfigureServices(services =>
         {
             addDiscordDbContext(services);
+            RecordingTransportService.Decorate(services, rootSp.GetRequiredService<GatewayFrameQueue>());
 
             services.AddSingleton(environment);
             services.AddSingleton<EventPipeline>();

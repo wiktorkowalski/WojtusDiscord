@@ -7,6 +7,7 @@ using DiscordEventService.Infrastructure.Auth;
 using DiscordEventService.Jobs;
 using DiscordEventService.Services;
 using DiscordEventService.Services.Conversation;
+using DiscordEventService.Services.GatewayFrames;
 using DiscordEventService.Services.MemeIndexing;
 using DiscordEventService.Services.Wrapped;
 using DotNetEnv;
@@ -113,6 +114,10 @@ builder.Services.AddDiscordClient(builder.Configuration, builder.Environment, Ad
 // (against the stale last_heartbeat_utc) before HeartbeatBackgroundService can write
 // a fresh tick that would mask the gap. Do not reorder.
 builder.Services.AddSingleton<GatewayWatchdog>();
+// Before DiscordHostedService: hosted services stop in reverse order, so the gateway closes first and
+// the writer then stores the last frames.
+builder.Services.AddSingleton<GatewayFrameQueue>();
+builder.Services.AddHostedService<GatewayFrameWriter>();
 builder.Services.AddHostedService<DiscordHostedService>();
 builder.Services.AddHostedService<HeartbeatBackgroundService>();
 

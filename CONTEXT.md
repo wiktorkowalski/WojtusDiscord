@@ -34,7 +34,9 @@ Cross-family queries join `event.X_discord_id = core_table.discord_id`. See ADR-
 
 ### Event streams
 
-**Raw event log** (`raw_event_logs`): unprocessed JSON dump of every gateway event we receive, keyed by `received_at_utc`. Source of truth for replay.
+**Raw event log** (`raw_event_logs`): the DSharpPlus object of every gateway event a handler takes, as JSON, keyed by `received_at_utc`. What the library does not map is not in it.
+
+**Gateway frame** (`gateway_frames`): the original text of a guild event as Discord sent it, also of events without a handler. No private messages, no tokens, no retention limit. Closed to the dashboard and the assistant.
 
 **Structured event** (`*_events` tables — `message_events`, `member_events`, `reaction_events`, etc.): handler-parsed projection of a raw event into typed columns. Append-only.
 
