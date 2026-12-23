@@ -8,6 +8,7 @@ internal sealed class HeartbeatBackgroundService(
     IServiceScopeFactory scopeFactory,
     DiscordClient discordClient,
     GatewayWatchdog watchdog,
+    GatewayGapTracker gaps,
     IHostApplicationLifetime lifetime,
     ILogger<HeartbeatBackgroundService> logger) : BackgroundService
 {
@@ -35,6 +36,8 @@ internal sealed class HeartbeatBackgroundService(
         {
             var nowUtc = DateTime.UtcNow;
             var (isConnected, latencyMs) = ReadGatewayState();
+            if (isConnected is { } connected)
+                gaps.Observe(nowUtc, connected);
             var heartbeatWritten = false;
             try
             {

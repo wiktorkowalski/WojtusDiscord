@@ -121,6 +121,7 @@ builder.Services.AddMemoryCache();
 
 // Shared services (registered in both the root and DSharpPlus child containers)
 builder.Services.AddSingleton<PresenceStatusTracker>();
+builder.Services.AddSingleton<GatewayGapTracker>();
 builder.Services.AddCoreServices();
 
 // Root-only services (backfill/ops paths; event handlers don't resolve these)
