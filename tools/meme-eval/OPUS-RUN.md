@@ -137,6 +137,8 @@ Numbers from this query set dated before 2026-10-05 are about 7 points lower and
 
 ### On the real corpus
 
+**Does not work since prod moved to orion:** `corpus_copy.sh` connects over TCP, and Postgres on orion publishes no port. Before the next measurement, move its `prod()` to `ssh orion docker exec -i wojtus-postgres … -U wojtus_agent`, as in `opus_run.py`.
+
 The 100-meme corpus is too easy: the target competes with 99 memes. For a ranking question, measure against the whole corpus in a local copy. Do not run the eval on prod: it creates a temporary view and sends several thousand ranking queries.
 
 ```
