@@ -38,8 +38,9 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
         !string.Equals(oldUsername, newUsername, StringComparison.OrdinalIgnoreCase);
 
     // The user update and its history rows in one statement, so they land together and no caller's staged entity
-    // is flushed. Raw SQL because LINQ has no FOR UPDATE: the row lock makes a second event with the same change
+    // is flushed. Raw SQL because LINQ has no row lock: the lock makes a second event with the same change
     // (GUILD_MEMBER_UPDATE and PRESENCE_UPDATE) wait, read the new values as its "before" and add no history row.
+    // NO KEY, because a plain FOR UPDATE also blocks the foreign key check of every new message of this user.
     // The username rule is UsernameChangedForHistory.
     private async Task<UpsertResult<Guid>> UpdateUserWithHistoryAsync(DiscordUser user)
     {
@@ -49,7 +50,7 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
 
         var rows = await db.Database.SqlQuery<StoredUserRow>($"""
             WITH old AS (
-                SELECT id, username, global_name, avatar_hash FROM users WHERE discord_id = {discordId} FOR UPDATE
+                SELECT id, username, global_name, avatar_hash FROM users WHERE discord_id = {discordId} FOR NO KEY UPDATE
             ), updated AS (
                 UPDATE users u
                 SET username = {username}, global_name = {globalName}, discriminator = {user.Discriminator},
