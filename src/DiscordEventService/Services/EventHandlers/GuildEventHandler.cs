@@ -1,3 +1,4 @@
+using DiscordEventService.Data.Entities.Events;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
 using DSharpPlus.Entities;
@@ -9,6 +10,7 @@ namespace DiscordEventService.Services.EventHandlers;
 internal sealed class GuildEventHandler(EventPipeline pipeline, PresenceStatusTracker presenceStatuses) :
     IEventHandler<GuildCreatedEventArgs>,
     IEventHandler<GuildAvailableEventArgs>,
+    IEventHandler<GuildUnavailableEventArgs>,
     IEventHandler<GuildUpdatedEventArgs>,
     IEventHandler<GuildDeletedEventArgs>
 {
@@ -17,6 +19,11 @@ internal sealed class GuildEventHandler(EventPipeline pipeline, PresenceStatusTr
         // Before the first await, so the first presence update of a member finds the statuses read.
         presenceStatuses.Seed(e.Guild);
 
+        await SyncGuildAsync(e);
+    }
+
+    private async Task SyncGuildAsync(GuildCreatedEventArgs e)
+    {
         await pipeline.ExecuteAsync(e, "GuildCreated", nameof(GuildEventHandler),
             e.Guild.Id, null, null, async ctx =>
             {
@@ -49,9 +56,43 @@ internal sealed class GuildEventHandler(EventPipeline pipeline, PresenceStatusTr
             });
     }
 
-    // GuildAvailable fires during initial connection - delegate to GuildCreated handler
-    public Task HandleEventAsync(DiscordClient sender, GuildAvailableEventArgs e) =>
-        HandleEventAsync(sender, (GuildCreatedEventArgs)e);
+    // It comes on every connection and after an outage of the guild. Only the second one ends something.
+    public async Task HandleEventAsync(DiscordClient sender, GuildAvailableEventArgs e)
+    {
+        // Before the first await, as in GuildCreated. Not again after it: that would undo a newer presence update.
+        presenceStatuses.Seed(e.Guild);
+
+        // Before the sync, which is slow: the end of the outage is the arrival of this event. Only the id goes in,
+        // because the sync stores the text of the whole guild.
+        await pipeline.ExecuteAsync(new { GuildId = e.Guild.Id }, "GuildAvailable", nameof(GuildEventHandler), e.Guild.Id, null, null, async ctx =>
+        {
+            var latest = await ctx.Db.GuildEvents
+                .Where(g => g.GuildDiscordId == e.Guild.Id
+                    && (g.EventType == GuildEventType.Available
+                        || g.EventType == GuildEventType.Unavailable
+                        || g.EventType == GuildEventType.Left))
+                .OrderByDescending(g => g.EventTimestampUtc)
+                .Select(g => (GuildEventType?)g.EventType)
+                .FirstOrDefaultAsync();
+            if (latest is not GuildEventType.Unavailable)
+                return;
+
+            ctx.Logger.LogInformation("Guild {GuildId} is available again", e.Guild.Id);
+            await AddGuildEventAsync(ctx, e.Guild.Id, GuildEventType.Available);
+        }, logRawEvent: false);
+
+        await SyncGuildAsync(e);
+    }
+
+    // An outage at Discord: no event of the guild arrives until GuildAvailable.
+    public async Task HandleEventAsync(DiscordClient sender, GuildUnavailableEventArgs e)
+    {
+        await pipeline.ExecuteAsync(e, "GuildUnavailable", nameof(GuildEventHandler), e.Guild.Id, null, null, async ctx =>
+        {
+            ctx.Logger.LogWarning("Guild {GuildId} is unavailable; Discord sends none of its events", e.Guild.Id);
+            await AddGuildEventAsync(ctx, e.Guild.Id, GuildEventType.Unavailable);
+        });
+    }
 
     public async Task HandleEventAsync(DiscordClient sender, GuildUpdatedEventArgs e)
     {
@@ -84,9 +125,24 @@ internal sealed class GuildEventHandler(EventPipeline pipeline, PresenceStatusTr
                 if (existingGuild is not null)
                 {
                     existingGuild.LeftAtUtc = ctx.ReceivedAtUtc;
-                    await ctx.Db.SaveChangesAsync();
                 }
+
+                ctx.Logger.LogWarning("The bot is no longer in guild {GuildId}", e.Guild.Id);
+                await AddGuildEventAsync(ctx, e.Guild.Id, GuildEventType.Left);
             });
+    }
+
+    private static async Task AddGuildEventAsync(EventContext ctx, ulong guildId, GuildEventType eventType)
+    {
+        ctx.Db.GuildEvents.Add(new GuildEventEntity
+        {
+            GuildDiscordId = guildId,
+            EventType = eventType,
+            EventTimestampUtc = ctx.ReceivedAtUtc,
+            ReceivedAtUtc = ctx.ReceivedAtUtc,
+            RawEventJson = ctx.RawJson,
+        });
+        await ctx.Db.SaveChangesAsync();
     }
 
     // Per-entity upsert: each channel/role goes through the shared seam, which owns the

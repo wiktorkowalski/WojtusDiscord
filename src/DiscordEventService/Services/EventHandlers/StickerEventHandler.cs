@@ -3,6 +3,7 @@ using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
+using DSharpPlus.Entities;
 using DSharpPlus.EventArgs;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,7 +29,9 @@ internal sealed class StickerEventHandler(EventPipeline pipeline) :
                 var removedIds = beforeIds.Except(afterIds).ToList();
                 var updatedIds = beforeIds.Intersect(afterIds)
                     .Where(id => e.StickersBefore[id].Name != e.StickersAfter[id].Name ||
-                                 e.StickersBefore[id].Description != e.StickersAfter[id].Description)
+                                 e.StickersBefore[id].Description != e.StickersAfter[id].Description ||
+                                 e.StickersBefore[id].Available != e.StickersAfter[id].Available ||
+                                 TagsOf(e.StickersBefore[id]) != TagsOf(e.StickersAfter[id]))
                     .ToList();
 
                 // Sticker rows + event row must commit together. ExecutionStrategy is required
@@ -52,6 +55,21 @@ internal sealed class StickerEventHandler(EventPipeline pipeline) :
                 });
             });
     }
+
+    private static string TagsOf(DiscordMessageSticker sticker) => string.Join(",", sticker.Tags ?? []);
+
+    private static object BuildUpdate(ulong id, DiscordMessageSticker before, DiscordMessageSticker after) => new
+    {
+        Id = id,
+        NameBefore = before.Name,
+        NameAfter = after.Name,
+        DescriptionBefore = before.Description,
+        DescriptionAfter = after.Description,
+        TagsBefore = TagsOf(before),
+        TagsAfter = TagsOf(after),
+        AvailableBefore = before.Available,
+        AvailableAfter = after.Available,
+    };
 
     private static async Task SoftDeleteRemovedStickersAsync(EventContext ctx, List<ulong> removedIds)
     {
@@ -79,7 +97,7 @@ internal sealed class StickerEventHandler(EventPipeline pipeline) :
             ? JsonSerializer.Serialize(removedIds.Select(id => new { Id = id, e.StickersBefore[id].Name }))
             : null,
             StickersUpdatedJson = updatedIds.Count > 0
-            ? JsonSerializer.Serialize(updatedIds.Select(id => new { Id = id, NameBefore = e.StickersBefore[id].Name, NameAfter = e.StickersAfter[id].Name }))
+            ? JsonSerializer.Serialize(updatedIds.Select(id => BuildUpdate(id, e.StickersBefore[id], e.StickersAfter[id])))
             : null,
             EventTimestampUtc = ctx.ReceivedAtUtc,
             ReceivedAtUtc = ctx.ReceivedAtUtc,

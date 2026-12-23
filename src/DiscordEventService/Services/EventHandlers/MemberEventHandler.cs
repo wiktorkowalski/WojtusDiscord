@@ -134,6 +134,7 @@ internal sealed class MemberEventHandler(EventPipeline pipeline) :
 
     public async Task HandleEventAsync(DiscordClient sender, GuildBanAddedEventArgs e)
     {
+        // BanEventHandler writes the raw row.
         await pipeline.ExecuteAsync(e, "GuildBanAddedMember", nameof(MemberEventHandler),
             e.Guild.Id, null, e.Member.Id, async ctx =>
             {
@@ -151,11 +152,12 @@ internal sealed class MemberEventHandler(EventPipeline pipeline) :
                 });
 
                 await ctx.Db.SaveChangesAsync();
-            });
+            }, logRawEvent: false);
     }
 
     public async Task HandleEventAsync(DiscordClient sender, GuildBanRemovedEventArgs e)
     {
+        // BanEventHandler writes the raw row.
         await pipeline.ExecuteAsync(e, "GuildBanRemovedMember", nameof(MemberEventHandler),
             e.Guild.Id, null, e.Member.Id, async ctx =>
             {
@@ -173,7 +175,7 @@ internal sealed class MemberEventHandler(EventPipeline pipeline) :
                 });
 
                 await ctx.Db.SaveChangesAsync();
-            });
+            }, logRawEvent: false);
     }
 
     private static async Task MaintainRoleSnapshotsAsync(

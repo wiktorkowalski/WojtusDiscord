@@ -1,7 +1,9 @@
+using DiscordEventService.Data;
 using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
+using DSharpPlus.Entities;
 using DSharpPlus.EventArgs;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,23 +19,7 @@ internal sealed class StageInstanceEventHandler(EventPipeline pipeline) :
         await pipeline.ExecuteAsync(e, "StageInstanceCreated", nameof(StageInstanceEventHandler),
             e.StageInstance.GuildId, e.StageInstance.ChannelId, null, async ctx =>
             {
-                var guildGuid = await ctx.Db.Guilds
-                    .Where(g => g.DiscordId == e.StageInstance.GuildId)
-                    .Select(g => g.Id)
-                    .FirstOrDefaultAsync();
-                var channelGuid = await ctx.Db.Channels
-                    .Where(c => c.DiscordId == e.StageInstance.ChannelId)
-                    .Select(c => c.Id)
-                    .FirstOrDefaultAsync();
-
-                ctx.Db.StageInstances.Add(new StageInstanceEntity
-                {
-                    DiscordId = e.StageInstance.Id,
-                    GuildId = guildGuid,
-                    ChannelId = channelGuid,
-                    Topic = e.StageInstance.Topic,
-                    PrivacyLevel = (int)e.StageInstance.PrivacyLevel
-                });
+                await UpsertStageInstanceAsync(ctx, e.StageInstance);
 
                 ctx.Db.StageInstanceEvents.Add(new StageInstanceEventEntity
                 {
@@ -57,11 +43,7 @@ internal sealed class StageInstanceEventHandler(EventPipeline pipeline) :
         await pipeline.ExecuteAsync(e, "StageInstanceUpdated", nameof(StageInstanceEventHandler),
             e.StageInstanceAfter.GuildId, e.StageInstanceAfter.ChannelId, null, async ctx =>
             {
-                await ctx.Db.StageInstances
-                    .Where(s => s.DiscordId == e.StageInstanceAfter.Id)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(st => st.Topic, e.StageInstanceAfter.Topic)
-                        .SetProperty(st => st.PrivacyLevel, (int)e.StageInstanceAfter.PrivacyLevel));
+                await UpsertStageInstanceAsync(ctx, e.StageInstanceAfter);
 
                 ctx.Db.StageInstanceEvents.Add(new StageInstanceEventEntity
                 {
@@ -108,5 +90,36 @@ internal sealed class StageInstanceEventHandler(EventPipeline pipeline) :
 
                 await ctx.Db.SaveChangesAsync();
             });
+    }
+
+    // A miss costs only the stage_instances row and leaves a FailedEvent: the event row has no foreign key.
+    private static async Task UpsertStageInstanceAsync(EventContext ctx, DiscordStageInstance stage)
+    {
+        var logContext = $"StageInstanceId={stage.Id} ChannelId={stage.ChannelId}";
+        if (stage.Channel is not { } channel)
+        {
+            ctx.Logger.LogError("The channel of a stage is not cached; skipping its row for {LogContext}", logContext);
+            await ctx.RecordFailureAsync(new InvalidOperationException($"The channel of a stage is not cached ({logContext})"));
+            return;
+        }
+
+        var fks = await ctx.Services.GetRequiredService<FkResolver>().ResolveAsync(ctx, stage.Guild, channel, logContext);
+        if (!fks.Success)
+            return;
+
+        await ctx.Db.StageInstances.UpsertAsync(
+            s => s.DiscordId == stage.Id,
+            s => s
+                .SetProperty(x => x.Topic, stage.Topic)
+                .SetProperty(x => x.PrivacyLevel, (int)stage.PrivacyLevel),
+            () => new StageInstanceEntity
+            {
+                DiscordId = stage.Id,
+                GuildId = fks.GuildId,
+                ChannelId = fks.ChannelId,
+                Topic = stage.Topic,
+                PrivacyLevel = (int)stage.PrivacyLevel,
+            },
+            s => s.Id);
     }
 }
