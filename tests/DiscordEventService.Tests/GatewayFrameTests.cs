@@ -87,6 +87,24 @@ public sealed class GatewayFrameTests(PostgresFixture fixture) : IClassFixture<P
         Assert.Equal(2, _log.Entries.Count(e => e.Level == LogLevel.Error));
     }
 
+    [Fact]
+    public async Task Writer_StoppedWithoutADatabase_CountsTheFramesItWasStoring()
+    {
+        await using var services = new ServiceCollection()
+            .AddDbContext<DiscordDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Username=x;Database=x"))
+            .BuildServiceProvider();
+        using var writer = new GatewayFrameWriter(
+            _queue, services.GetRequiredService<IServiceScopeFactory>(), _log.For<GatewayFrameWriter>());
+        _queue.Add(Dispatch("TYPING_START", """{"guild_id":"1"}"""));
+
+        await writer.StartAsync(CancellationToken.None);
+        for (var i = 0; i < 200 && _log.Entries.Count == 0; i++)
+            await Task.Delay(50);
+        await writer.StopAsync(new CancellationToken(canceled: true));
+
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Stopped with 1 gateway frames"));
+    }
+
     // Fails when a DSharpPlus bump changes how it registers its transport.
     [Fact]
     public void AddDiscordClient_ReadsThroughTheRecorder()

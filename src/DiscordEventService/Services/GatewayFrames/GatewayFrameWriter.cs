@@ -13,6 +13,11 @@ internal sealed class GatewayFrameWriter(
 
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
+    // Docker kills the container 10 s after the stop signal, and the loss line must be logged before that.
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
+
+    private volatile int _inFlight;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // No token here: StopAsync completes the queue, and the frames still in it are written first.
@@ -25,22 +30,28 @@ internal sealed class GatewayFrameWriter(
                     batch.Add(entity);
             }
 
-            if (batch.Count > 0)
-                await StoreAsync(batch, stoppingToken);
+            if (batch.Count == 0)
+                continue;
+
+            _inFlight = batch.Count;
+            await StoreAsync(batch, stoppingToken);
+            _inFlight = 0;
         }
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         queue.Complete();
+        using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        drain.CancelAfter(DrainTimeout);
         try
         {
             if (ExecuteTask is { } running)
-                await running.WaitAsync(cancellationToken);
+                await running.WaitAsync(drain.Token);
         }
         catch (OperationCanceledException)
         {
-            logger.LogError("Stopped with {FrameCount} gateway frames not stored", queue.Reader.Count);
+            logger.LogError("Stopped with {FrameCount} gateway frames not stored", queue.Reader.Count + _inFlight);
         }
 
         await base.StopAsync(cancellationToken);
