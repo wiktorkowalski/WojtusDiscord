@@ -71,6 +71,9 @@ public sealed class DiscordDbContext(DbContextOptions<DiscordDbContext> options)
 
     public DbSet<RawEventLogEntity> RawEventLogs => Set<RawEventLogEntity>();
 
+    // The original text of every guild event, next to the DSharpPlus objects in raw_event_logs.
+    public DbSet<GatewayFrameEntity> GatewayFrames => Set<GatewayFrameEntity>();
+
     public DbSet<FailedEventEntity> FailedEvents => Set<FailedEventEntity>();
 
     public DbSet<BackfillCheckpointEntity> BackfillCheckpoints => Set<BackfillCheckpointEntity>();

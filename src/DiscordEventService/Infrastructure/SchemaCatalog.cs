@@ -42,6 +42,8 @@ public sealed class SchemaCatalog
     [
         "meme_search_log", "meme_search_log_results",
         "conversation", "conversation_message", "conversation_usage", "usage_alerts",
+        // The original text of every event, hidden channels included.
+        "gateway_frames",
         // Keys that sign the dashboard login cookie.
         "data_protection_keys",
     ];

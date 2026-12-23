@@ -1,5 +1,6 @@
 using DiscordEventService.Infrastructure;
 using DiscordEventService.Services;
+using DiscordEventService.Services.GatewayFrames;
 using DSharpPlus;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -77,13 +78,15 @@ public sealed class LogEventCounterTests
         Assert.False(client.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Any").IsEnabled(LogLevel.Debug));
     }
 
-    private static DiscordClient BuildClient(IHostApplicationLifetime lifetime)
+    internal static DiscordClient BuildClient(IHostApplicationLifetime? lifetime = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Discord:Token"] = new string('x', 60) })
             .Build();
         var rootServices = new ServiceCollection();
-        rootServices.AddSingleton(lifetime);
+        rootServices.AddLogging();
+        rootServices.AddSingleton(lifetime ?? new TestLifetime());
+        rootServices.AddSingleton<GatewayFrameQueue>();
         rootServices.AddDiscordClient(configuration, new TestHostEnvironment(), _ => { });
 
         // Not disposed: disposing a client that never connected throws inside DSharpPlus.
