@@ -70,6 +70,12 @@ internal sealed class EventPipeline(IServiceScopeFactory scopeFactory, ILoggerFa
                         await RecordFailureAsync(serialized.Error);
                     }
                 }
+                else
+                {
+                    // The event row and a FailedEvent of this handler still hold the text. The sibling
+                    // reports a serialization failure.
+                    rawJson = scope.ServiceProvider.GetRequiredService<RawEventLogService>().SerializeEvent(e).Json;
+                }
 
                 var context = new EventContext(db, scope.ServiceProvider, correlationId, rawJson, receivedAt, logger, RecordSoftFailureAsync);
                 await handler(context);
