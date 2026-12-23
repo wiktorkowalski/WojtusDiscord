@@ -38,8 +38,8 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
         await pipeline.ExecuteAsync(e, "MessageCreated", nameof(MessageEventHandler),
             e.Guild.Id, e.Channel.Id, e.Author.Id, async ctx =>
             {
-                var attachmentsJson = MessageJson.Attachments(e.Message.Attachments);
-                var embedsJson = MessageJson.Embeds(e.Message.Embeds);
+                // Before the first await: DSharpPlus changes this object in place when a MESSAGE_UPDATE arrives.
+                var row = MessageRow.Build(e.Message);
 
                 // Resolve FKs via upsert-if-missing: a FirstOrDefault path would silently write a NULL
                 // FK when the channel (e.g. an uncached thread) isn't in our DB yet. Resolver does an
@@ -48,9 +48,7 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
                     .ResolveAsync(ctx, e.Guild, e.Channel, e.Author, $"MessageId={e.Message.Id}");
                 if (!fks.Success) return; // resolver already logged + recorded the failure
 
-                var guildId = fks.GuildId;
-                var channelId = fks.ChannelId;
-                var authorId = fks.UserId;
+                (row.GuildId, row.ChannelId, row.AuthorId) = (fks.GuildId, fks.ChannelId, fks.UserId);
 
                 // Wrap message + event + mentions in one transaction so they commit atomically.
                 // ExecutionStrategy is required because EnableRetryOnFailure is configured on the
@@ -67,10 +65,10 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
                     // change-tracker clear on a conflict can't drop a pending event Add.
                     var (messageEntity, _) = await ctx.Db.Messages.GetOrInsertAsync(
                         m => m.DiscordId == e.Message.Id,
-                        () => MessageRow.Build(e.Message, guildId, channelId, authorId));
+                        () => row);
 
                     var messageId = messageEntity!.Id;
-                    ctx.Db.MessageEvents.Add(BuildMessageCreatedEvent(e, ctx, attachmentsJson, embedsJson));
+                    ctx.Db.MessageEvents.Add(BuildMessageCreatedEvent(e, ctx, row.AttachmentsJson, row.EmbedsJson));
                     await ctx.Db.SaveChangesAsync();
 
                     await SaveMentionsAsync(ctx.Db, messageId, CollectMentions(messageId, e.Message));
