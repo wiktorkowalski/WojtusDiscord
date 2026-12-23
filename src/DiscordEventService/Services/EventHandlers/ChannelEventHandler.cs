@@ -61,6 +61,34 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
             return;
         }
 
+        // Before the pipeline and its database work: DSharpPlus changes the cached channel in place on the next update.
+        var channelEvent = new ChannelEventEntity
+        {
+            ChannelDiscordId = e.ChannelAfter.Id,
+            GuildDiscordId = e.ChannelAfter.Guild.Id,
+            ChannelType = (int)e.ChannelAfter.Type,
+            EventType = ChannelEventType.Updated,
+            ChangesJson = ChangeSet.OfChannel(e.ChannelBefore, e.ChannelAfter).ToJson(),
+        };
+
+        if (e.ChannelBefore.Name != e.ChannelAfter.Name)
+        {
+            channelEvent.NameBefore = e.ChannelBefore.Name;
+            channelEvent.NameAfter = e.ChannelAfter.Name;
+        }
+
+        if (e.ChannelBefore.Topic != e.ChannelAfter.Topic)
+        {
+            channelEvent.TopicBefore = e.ChannelBefore.Topic;
+            channelEvent.TopicAfter = e.ChannelAfter.Topic;
+        }
+
+        if (e.ChannelBefore.Position != e.ChannelAfter.Position)
+        {
+            channelEvent.PositionBefore = e.ChannelBefore.Position;
+            channelEvent.PositionAfter = e.ChannelAfter.Position;
+        }
+
         await pipeline.ExecuteAsync(e, "ChannelUpdated", nameof(ChannelEventHandler),
             e.ChannelAfter.Guild.Id, e.ChannelAfter.Id, null, async ctx =>
             {
@@ -69,35 +97,7 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
                 var fks = await ctx.Services.GetRequiredService<FkResolver>()
                     .ResolveAsync(ctx, e.ChannelAfter.Guild, $"ChannelUpdated ChannelId={e.ChannelAfter.Id}");
 
-                var channelEvent = new ChannelEventEntity
-                {
-                    ChannelDiscordId = e.ChannelAfter.Id,
-                    GuildDiscordId = e.ChannelAfter.Guild.Id,
-                    ChannelType = (int)e.ChannelAfter.Type,
-                    EventType = ChannelEventType.Updated,
-                    ChangesJson = ChangeSet.OfChannel(e.ChannelBefore, e.ChannelAfter).ToJson(),
-                    EventTimestampUtc = ctx.ReceivedAtUtc,
-                    ReceivedAtUtc = ctx.ReceivedAtUtc,
-                    RawEventJson = ctx.RawJson,
-                };
-
-                if (e.ChannelBefore.Name != e.ChannelAfter.Name)
-                {
-                    channelEvent.NameBefore = e.ChannelBefore.Name;
-                    channelEvent.NameAfter = e.ChannelAfter.Name;
-                }
-
-                if (e.ChannelBefore.Topic != e.ChannelAfter.Topic)
-                {
-                    channelEvent.TopicBefore = e.ChannelBefore.Topic;
-                    channelEvent.TopicAfter = e.ChannelAfter.Topic;
-                }
-
-                if (e.ChannelBefore.Position != e.ChannelAfter.Position)
-                {
-                    channelEvent.PositionBefore = e.ChannelBefore.Position;
-                    channelEvent.PositionAfter = e.ChannelAfter.Position;
-                }
+                (channelEvent.EventTimestampUtc, channelEvent.ReceivedAtUtc, channelEvent.RawEventJson) = (ctx.ReceivedAtUtc, ctx.ReceivedAtUtc, ctx.RawJson);
 
                 // Channel row + event row must commit together. ExecutionStrategy is
                 // required because EnableRetryOnFailure is configured on the DbContext.

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DiscordEventService.Infrastructure;
@@ -34,12 +35,16 @@ internal sealed class ChangeSet
             .Add("RateLimitPerUser", before.PerUserRateLimit, after.PerUserRateLimit)
             .Add("Bitrate", before.Bitrate, after.Bitrate)
             .Add("UserLimit", before.UserLimit, after.UserLimit)
+            .Add("VoiceRegion", RegionId(before), RegionId(after))
             .Add("VideoQualityMode", (int?)before.QualityMode, (int?)after.QualityMode)
             .Add("PermissionOverwrites", Overwrites(before), Overwrites(after));
 
         if (before is DiscordForumChannel forumBefore && after is DiscordForumChannel forumAfter)
         {
+            // DiscordForumChannel hides DiscordChannel.Topic, so the topic columns of the event never see it.
             changes
+                .Add("Topic", forumBefore.Topic, forumAfter.Topic)
+                .Add("DefaultReaction", Reaction(forumBefore), Reaction(forumAfter))
                 .Add("Tags", Tags(forumBefore), Tags(forumAfter))
                 .Add("DefaultLayout", (int?)forumBefore.DefaultLayout, (int?)forumAfter.DefaultLayout)
                 .Add("DefaultSortOrder", (int?)forumBefore.DefaultSortOrder, (int?)forumAfter.DefaultSortOrder)
@@ -82,6 +87,14 @@ internal sealed class ChangeSet
     private static IEnumerable<object> Overwrites(DiscordChannel channel) => channel.PermissionOverwrites
         .OrderBy(o => o.Id)
         .Select(o => new { o.Id, Type = (int)o.Type, Allow = o.Allowed.ToString(), Deny = o.Denied.ToString() });
+
+    private static object? Reaction(DiscordForumChannel channel) => channel.DefaultReaction is { } reaction
+        ? new { reaction.EmojiId, reaction.EmojiName }
+        : null;
+
+    // The public RtcRegion looks the id up in a list and throws for a region that is not in it.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_RtcRegionId")]
+    private static extern string? RegionId(DiscordChannel channel);
 
     private static IEnumerable<object> Tags(DiscordForumChannel channel) => channel.AvailableTags
         .Select(t => new { t.Id, t.Name, t.Moderated });
