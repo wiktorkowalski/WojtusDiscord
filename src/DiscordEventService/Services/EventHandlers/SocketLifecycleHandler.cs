@@ -110,9 +110,7 @@ internal sealed class SocketLifecycleHandler(
                     return;
                 }
 
-                await EnqueueReconnectBackfillsAsync(e.Guilds.Keys, lastAlive.Value, now, gap);
-                foreach (var guildId in e.Guilds.Keys)
-                    await quickSyncService.SnapshotPresencesAsync(guildId);
+                await SyncGapAsync(e.Guilds.Keys, lastAlive.Value, now, gap);
             }
             catch (Exception ex)
             {
@@ -134,9 +132,8 @@ internal sealed class SocketLifecycleHandler(
                 // No quick-sync for a short gap, as at boot: the measured gap can be too short, and
                 // ReconnectBackfillBuffer covers the difference only on the backfill path.
                 var now = DateTime.UtcNow;
-                var gapStart = gaps.CurrentGapStart(now) ?? now;
-                await EnqueueReconnectBackfillsAsync([e.Guild.Id], gapStart, now, now - gapStart);
-                await quickSyncService.SnapshotPresencesAsync(e.Guild.Id);
+                var gapStart = gaps.SyncStart(now) ?? now;
+                await SyncGapAsync([e.Guild.Id], gapStart, now, now - gapStart);
             }
             catch (Exception ex)
             {
@@ -145,7 +142,7 @@ internal sealed class SocketLifecycleHandler(
         }
     }
 
-    private async Task EnqueueReconnectBackfillsAsync(
+    private async Task SyncGapAsync(
         IEnumerable<ulong> guildIds,
         DateTime lastAlive,
         DateTime now,
@@ -166,10 +163,17 @@ internal sealed class SocketLifecycleHandler(
         foreach (var guildId in guildIds)
         {
             var jobId = await orchestrator.EnqueueBackfillFromAsync(guildId, afterTimestamp);
-            if (jobId is not null)
-                logger.LogInformation(
-                    "Reconnect backfill enqueued for guild {GuildId} after gap {GapDuration:c}, backfilling from {AfterTimestampUtc:O}",
-                    guildId, gap, afterTimestamp);
+            if (jobId is null)
+            {
+                // The active chain can be past its messages step, so it does not cover this gap.
+                await quickSyncService.SyncAsync(guildId);
+                continue;
+            }
+
+            logger.LogInformation(
+                "Reconnect backfill enqueued for guild {GuildId} after gap {GapDuration:c}, backfilling from {AfterTimestampUtc:O}",
+                guildId, gap, afterTimestamp);
+            await quickSyncService.SnapshotPresencesAsync(guildId);
         }
     }
 }

@@ -14,6 +14,7 @@ internal sealed class GatewayGapTracker
     private DateTime? _lastConnectedUtc;
     private DateTime? _lastDisconnectedUtc;
     private DateTime? _gapStartUtc;
+    private DateTime? _syncStartUtc;
     private volatile bool _isBootFinished;
 
     public bool IsBootFinished => _isBootFinished;
@@ -36,7 +37,13 @@ internal sealed class GatewayGapTracker
             }
 
             if (!wasDown)
+            {
                 _gapStartUtc = _lastConnectedUtc;
+                // The session can drop again before the guild is back, and then the first gap is not synced yet.
+                if (_syncStartUtc is null || nowUtc - _lastDisconnectedUtc > RecentGap)
+                    _syncStartUtc = _lastConnectedUtc;
+            }
+
             _lastDisconnectedUtc = nowUtc;
             return null;
         }
@@ -44,9 +51,9 @@ internal sealed class GatewayGapTracker
 
     // Null = no heartbeat tick saw it. The real gap can be longer than the one here: DSharpPlus says
     // "connected" until it notices the dead socket and gives up the resume, about 2 minutes at most.
-    public DateTime? CurrentGapStart(DateTime nowUtc)
+    public DateTime? SyncStart(DateTime nowUtc)
     {
         lock (_gate)
-            return nowUtc - _lastDisconnectedUtc <= RecentGap ? _gapStartUtc : null;
+            return nowUtc - _lastDisconnectedUtc <= RecentGap ? _syncStartUtc : null;
     }
 }
