@@ -123,6 +123,7 @@
   },
   "DiscordEventService.Data.Entities.Events.GuildEventType": {
     "Available": 1,
+    "Left": 3,
     "Unavailable": 2,
     "Updated": 0
   },

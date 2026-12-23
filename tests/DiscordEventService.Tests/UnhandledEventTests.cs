@@ -63,10 +63,9 @@ public sealed class UnhandledEventTests
         nameof(DmChannelDeletedEventArgs),
 
         // Carry no data of their own: the answer to a request the bot never sends, a bare "something changed",
-        // a Discord outage, and a poll end that also comes as a message.
+        // and a poll end that also comes as a message.
         nameof(ChannelInfoEventArgs),
         nameof(GuildIntegrationsUpdatedEventArgs),
-        nameof(GuildUnavailableEventArgs),
         nameof(MessagePollCompletedEventArgs),
     ];
 }

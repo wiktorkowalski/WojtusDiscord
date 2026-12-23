@@ -5,7 +5,9 @@ public enum GuildEventType
 {
     Updated = 0,
     Available = 1,
-    Unavailable = 2
+    Unavailable = 2,
+    // The bot is no longer in the guild.
+    Left = 3
 }
 
 public class GuildEventEntity

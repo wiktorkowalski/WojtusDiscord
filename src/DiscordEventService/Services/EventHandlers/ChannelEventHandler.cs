@@ -155,6 +155,7 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
 
     public async Task HandleEventAsync(DiscordClient sender, ChannelPinsUpdatedEventArgs e)
     {
+        // PinEventHandler writes the raw row.
         await pipeline.ExecuteAsync(e, "ChannelPinsUpdatedChannel", nameof(ChannelEventHandler),
             e.Guild?.Id ?? 0, e.Channel.Id, null, async ctx =>
             {
@@ -170,7 +171,7 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
                 });
 
                 await ctx.Db.SaveChangesAsync();
-            });
+            }, logRawEvent: false);
     }
 
     public Task HandleEventAsync(DiscordClient sender, VoiceChannelStatusUpdatedEventArgs e) =>
