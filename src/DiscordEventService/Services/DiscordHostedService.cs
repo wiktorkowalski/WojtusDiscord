@@ -7,6 +7,7 @@ namespace DiscordEventService.Services;
 internal sealed class DiscordHostedService(
     DiscordClient client,
     IServiceScopeFactory scopeFactory,
+    GatewayWatchdog watchdog,
     ILogger<DiscordHostedService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -35,6 +36,7 @@ internal sealed class DiscordHostedService(
         }
         catch (UnauthorizedException ex)
         {
+            watchdog.Disarm();
             logger.LogCritical(ex, "Invalid Discord bot token - check Discord:Token configuration. Service will continue without Discord connection.");
         }
         catch (Exception ex)
@@ -54,7 +56,8 @@ internal sealed class DiscordHostedService(
             await tracker.OpenDowntimeAsync(
                 isDeploy ? BotDowntimeType.Deploy : BotDowntimeType.GracefulShutdown,
                 BotDowntimeDetectionMethod.GracefulStop,
-                isDeploy && !string.IsNullOrEmpty(deployVersion) ? $"deploy: {deployVersion}" : null);
+                isDeploy && !string.IsNullOrEmpty(deployVersion) ? $"deploy: {deployVersion}" : null,
+                startedAtUtc: IsGatewayConnected() ? null : await tracker.ResolveDeadGatewayStartAsync());
         }
         catch (Exception ex)
         {
@@ -74,6 +77,20 @@ internal sealed class DiscordHostedService(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Error during Discord disconnect");
+        }
+    }
+
+    private bool IsGatewayConnected()
+    {
+        try
+        {
+            return client.AllShardsConnected;
+        }
+        catch (Exception ex)
+        {
+            // DSharpPlus throws here when the client never connected.
+            logger.LogDebug(ex, "AllShardsConnected lookup failed at stop; treating the gateway as disconnected");
+            return false;
         }
     }
 }

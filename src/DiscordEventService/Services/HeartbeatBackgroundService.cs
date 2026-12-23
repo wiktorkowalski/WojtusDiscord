@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DiscordEventService.Infrastructure;
 using DSharpPlus;
 
@@ -6,6 +7,8 @@ namespace DiscordEventService.Services;
 internal sealed class HeartbeatBackgroundService(
     IServiceScopeFactory scopeFactory,
     DiscordClient discordClient,
+    GatewayWatchdog watchdog,
+    IHostApplicationLifetime lifetime,
     ILogger<HeartbeatBackgroundService> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
@@ -26,6 +29,7 @@ internal sealed class HeartbeatBackgroundService(
     {
         BotMetrics.SetUnwritableWindowReader(() => _outage.HasPendingWindow);
 
+        var startedAt = Stopwatch.GetTimestamp();
         using var timer = new PeriodicTimer(Interval);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -68,6 +72,14 @@ internal sealed class HeartbeatBackgroundService(
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Recording the DbUnreachable interval failed; will retry next tick");
+            }
+
+            if (watchdog.ShouldRestart(isConnected == true, Stopwatch.GetElapsedTime(startedAt)))
+            {
+                logger.LogCritical(
+                    "Discord gateway not connected for {LimitMinutes} minutes; stopping the process so the container restarts",
+                    GatewayWatchdog.Limit.TotalMinutes);
+                lifetime.StopApplication();
             }
 
             try
