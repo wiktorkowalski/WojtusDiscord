@@ -50,6 +50,17 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
 
     public async Task HandleEventAsync(DiscordClient sender, ChannelUpdatedEventArgs e)
     {
+        // DSharpPlus hands over null for a channel it has not cached; it caches it on the same event.
+        if (e.ChannelBefore is null || e.ChannelAfter is null)
+        {
+            await pipeline.ExecuteAsync(e, "ChannelUpdated", nameof(ChannelEventHandler), e.Guild?.Id ?? 0, null, null, ctx =>
+            {
+                ctx.Logger.LogWarning("ChannelUpdated for a channel that is not cached; see gateway_frames for its data");
+                return Task.CompletedTask;
+            });
+            return;
+        }
+
         await pipeline.ExecuteAsync(e, "ChannelUpdated", nameof(ChannelEventHandler),
             e.ChannelAfter.Guild.Id, e.ChannelAfter.Id, null, async ctx =>
             {
@@ -64,6 +75,7 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
                     GuildDiscordId = e.ChannelAfter.Guild.Id,
                     ChannelType = (int)e.ChannelAfter.Type,
                     EventType = ChannelEventType.Updated,
+                    ChangesJson = ChangeSet.OfChannel(e.ChannelBefore, e.ChannelAfter).ToJson(),
                     EventTimestampUtc = ctx.ReceivedAtUtc,
                     ReceivedAtUtc = ctx.ReceivedAtUtc,
                     RawEventJson = ctx.RawJson,

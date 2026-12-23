@@ -74,6 +74,38 @@ public sealed class GatewayFrameTests(PostgresFixture fixture) : IClassFixture<P
     }
 
     [Fact]
+    public async Task Writer_StoresTheWholeAuditLogEntry()
+    {
+        // 192 is a kind that DSharpPlus does not hand over.
+        _queue.Add(Dispatch("GUILD_AUDIT_LOG_ENTRY_CREATE", """
+            {"id":"175928847299117063","guild_id":"1","user_id":"11","target_id":"22","action_type":192,"reason":"powód",
+             "changes":[{"key":"name","old_value":"a","new_value":"b"}],"options":{"channel_id":"22","status":"gramy"}}
+            """));
+        await StoreAllAsync();
+
+        using var scope = _services.CreateScope();
+        var entry = Assert.Single(await scope.ServiceProvider.GetRequiredService<DiscordDbContext>()
+            .AuditLogEvents.AsNoTracking().Where(a => a.AuditLogDiscordId == 175928847299117063).ToListAsync());
+        Assert.Equal((1UL, 11UL, 22UL, 192, "powód"),
+            (entry.GuildDiscordId, entry.UserDiscordId, entry.TargetDiscordId, entry.ActionType, entry.Reason));
+        Assert.Contains("old_value", entry.ChangesJson);
+        Assert.Contains("gramy", entry.OptionsJson);
+        // The example of Discord's documentation for this id.
+        Assert.Equal(new DateTime(2016, 4, 30, 11, 18, 25, 796, DateTimeKind.Utc), entry.EventTimestampUtc);
+        Assert.Single(await StoredAsync());
+    }
+
+    [Fact]
+    public async Task Writer_ABrokenAuditLogEntryStillStoresItsFrame()
+    {
+        _queue.Add(Dispatch("GUILD_AUDIT_LOG_ENTRY_CREATE", """{"guild_id":"1"}"""));
+        await StoreAllAsync();
+
+        Assert.Single(await StoredAsync());
+        Assert.Single(_log.Entries, e => e.Level == LogLevel.Error);
+    }
+
+    [Fact]
     public async Task Writer_ABadFrameDoesNotCostTheOthers()
     {
         _queue.Add(Dispatch("TYPING_START", """{"guild_id":"1"}"""));

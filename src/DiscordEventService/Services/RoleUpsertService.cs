@@ -1,5 +1,6 @@
 using DiscordEventService.Data;
 using DiscordEventService.Data.Entities.Core;
+using DiscordEventService.Infrastructure;
 using DSharpPlus.Entities;
 
 namespace DiscordEventService.Services;
@@ -11,7 +12,7 @@ internal sealed class RoleUpsertService(DiscordDbContext db, ILogger<RoleUpsertS
     public async Task<UpsertResult<Guid>> UpsertRoleAsync(
         DiscordRole role, Guid guildId, CancellationToken cancellationToken = default)
     {
-        var permissions = long.TryParse(role.Permissions.ToString(), out var parsed) ? parsed : 0;
+        var permissions = role.PermissionBits();
 
         // A live sighting means the role exists — always clear soft-deletion.
         var id = await db.Roles.UpsertAsync(

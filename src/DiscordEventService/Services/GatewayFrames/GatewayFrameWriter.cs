@@ -23,11 +23,15 @@ internal sealed class GatewayFrameWriter(
         // No token here: StopAsync completes the queue, and the frames still in it are written first.
         while (await queue.Reader.WaitToReadAsync(CancellationToken.None))
         {
-            var batch = new List<GatewayFrameEntity>();
+            var batch = new List<object>();
             while (batch.Count < MaxBatchSize && queue.Reader.TryRead(out var frame))
             {
-                if (Parse(frame) is { } entity)
-                    batch.Add(entity);
+                if (Parse(frame) is not { } entity)
+                    continue;
+
+                batch.Add(entity);
+                if (ParseAuditLog(entity) is { } auditLogEvent)
+                    batch.Add(auditLogEvent);
             }
 
             if (batch.Count == 0)
@@ -70,7 +74,21 @@ internal sealed class GatewayFrameWriter(
         }
     }
 
-    private async Task StoreAsync(IReadOnlyList<GatewayFrameEntity> batch, CancellationToken stoppingToken)
+    // The frame itself is stored even when this fails.
+    private AuditLogEventEntity? ParseAuditLog(GatewayFrameEntity frame)
+    {
+        try
+        {
+            return AuditLogFrameParser.Parse(frame);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Cannot read an audit log entry; it is only in gateway_frames");
+            return null;
+        }
+    }
+
+    private async Task StoreAsync(IReadOnlyList<object> batch, CancellationToken stoppingToken)
     {
         while (true)
         {
@@ -78,7 +96,7 @@ internal sealed class GatewayFrameWriter(
             {
                 using var scope = scopeFactory.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<DiscordDbContext>();
-                db.GatewayFrames.AddRange(batch);
+                db.AddRange(batch);
                 await db.SaveChangesAsync(CancellationToken.None);
                 return;
             }
@@ -86,7 +104,8 @@ internal sealed class GatewayFrameWriter(
             {
                 if (batch.Count == 1)
                 {
-                    logger.LogError(ex, "Postgres rejects a {EventName} gateway frame; it is not stored", batch[0].EventName);
+                    logger.LogError(ex, "Postgres rejects a row of a {EventName} gateway frame; it is not stored",
+                        batch[0] is GatewayFrameEntity rejected ? rejected.EventName : batch[0].GetType().Name);
                     return;
                 }
 

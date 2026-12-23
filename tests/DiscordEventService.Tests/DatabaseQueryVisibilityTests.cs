@@ -158,6 +158,27 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
         Assert.Equal(3, await QueryCountAsync("SELECT count(*)::int AS n FROM channel_events"));
     }
 
+    // The entry holds the status text in its options (192 = a voice channel status was set).
+    [Fact]
+    public async Task HiddenChannel_HidesItsVoiceStatusInTheAuditLog()
+    {
+        await using (var context = NewContext())
+        {
+            await context.AuditLogEvents.ExecuteDeleteAsync();
+            context.AuditLogEvents.AddRange(
+                AuditLog(HiddenChannelDiscordId, actionType: 192),
+                AuditLog(HiddenChannelDiscordId, actionType: 11),
+                AuditLog(VisibleChannelDiscordId, actionType: 192));
+            await context.SaveChangesAsync();
+        }
+
+        await ApplyAsync(new QueryDatabaseOptions { HiddenChannelIds = [HiddenChannelDiscordId] });
+        Assert.Equal(2, await QueryCountAsync("SELECT count(*)::int AS n FROM audit_log_events"));
+
+        await ApplyAsync(new QueryDatabaseOptions());
+        Assert.Equal(3, await QueryCountAsync("SELECT count(*)::int AS n FROM audit_log_events"));
+    }
+
     [Fact]
     public async Task NoSettingsWrittenYet_StillHidesDeleted()
     {
@@ -377,6 +398,15 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
         ChannelDiscordId = channelDiscordId,
         GuildDiscordId = GuildDiscordId,
         EventType = type,
+        EventTimestampUtc = DateTime.UtcNow,
+        ReceivedAtUtc = DateTime.UtcNow,
+    };
+
+    private static AuditLogEventEntity AuditLog(ulong targetDiscordId, int actionType) => new()
+    {
+        GuildDiscordId = GuildDiscordId,
+        TargetDiscordId = targetDiscordId,
+        ActionType = actionType,
         EventTimestampUtc = DateTime.UtcNow,
         ReceivedAtUtc = DateTime.UtcNow,
     };

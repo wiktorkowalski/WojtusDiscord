@@ -22,6 +22,17 @@ internal sealed class GuildUpdateEventHandler(EventPipeline pipeline) :
                     RawEventJson = ctx.RawJson,
                 };
 
+                // DSharpPlus hands over null for a guild it has not cached.
+                if (e.GuildBefore is null)
+                {
+                    ctx.Logger.LogWarning("GuildUpdated for guild {GuildId} without its earlier state; stored without the changes", e.GuildAfter.Id);
+                    ctx.Db.GuildEvents.Add(guildEvent);
+                    await ctx.Db.SaveChangesAsync();
+                    return;
+                }
+
+                guildEvent.ChangesJson = ChangeSet.OfGuild(e.GuildBefore, e.GuildAfter).ToJson();
+
                 if (e.GuildBefore.Name != e.GuildAfter.Name)
                 {
                     guildEvent.NameBefore = e.GuildBefore.Name;

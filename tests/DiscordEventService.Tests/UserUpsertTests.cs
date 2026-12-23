@@ -18,6 +18,7 @@ public sealed class UserUpsertTests(PostgresFixture fixture) : IClassFixture<Pos
         _db = NewContext();
         await _db.Database.MigrateAsync();
         await _db.UserNameHistory.ExecuteDeleteAsync();
+        await _db.UserAvatarHistory.ExecuteDeleteAsync();
         await _db.Users.ExecuteDeleteAsync();
     }
 

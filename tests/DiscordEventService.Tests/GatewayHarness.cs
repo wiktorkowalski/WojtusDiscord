@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json.Nodes;
 using DiscordEventService.Data;
 using DiscordEventService.Infrastructure;
 using DiscordEventService.Services;
@@ -129,6 +130,10 @@ internal sealed class GatewayHarness : IAsyncDisposable
             await Task.Delay(25);
         }
     }
+
+    // Without regard to the order of the keys, which jsonb does not keep.
+    public static void AssertJson(string expected, string? actual) =>
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual ?? "null")), actual);
 
     public DiscordDbContext NewContext() => new(new DbContextOptionsBuilder<DiscordDbContext>()
         .UseNpgsql(_connectionString).UseSnakeCaseNamingConvention().Options);

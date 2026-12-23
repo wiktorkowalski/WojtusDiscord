@@ -1,4 +1,5 @@
 using DiscordEventService.Data.Entities.Events;
+using DiscordEventService.Infrastructure;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
 using DSharpPlus.EventArgs;
@@ -59,6 +60,7 @@ internal sealed class RoleEventHandler(EventPipeline pipeline) :
                     RoleDiscordId = e.RoleAfter.Id,
                     GuildDiscordId = e.Guild.Id,
                     EventType = RoleEventType.Updated,
+                    ChangesJson = ChangeSet.OfRole(e.RoleBefore, e.RoleAfter).ToJson(),
                     EventTimestampUtc = ctx.ReceivedAtUtc,
                     ReceivedAtUtc = ctx.ReceivedAtUtc,
                     RawEventJson = ctx.RawJson
@@ -74,6 +76,13 @@ internal sealed class RoleEventHandler(EventPipeline pipeline) :
                 {
                     roleEvent.ColorBefore = e.RoleBefore.Colors.PrimaryColor.Value;
                     roleEvent.ColorAfter = e.RoleAfter.Colors.PrimaryColor.Value;
+                }
+
+                var (permissionsBefore, permissionsAfter) = (e.RoleBefore.PermissionBits(), e.RoleAfter.PermissionBits());
+                if (permissionsBefore != permissionsAfter)
+                {
+                    roleEvent.PermissionsBefore = permissionsBefore;
+                    roleEvent.PermissionsAfter = permissionsAfter;
                 }
 
                 // Role row + event row must commit together. ExecutionStrategy is required
@@ -119,6 +128,7 @@ internal sealed class RoleEventHandler(EventPipeline pipeline) :
                     EventType = RoleEventType.Deleted,
                     NameBefore = e.Role.Name,
                     ColorBefore = e.Role.Colors.PrimaryColor.Value,
+                    PermissionsBefore = e.Role.PermissionBits(),
                     EventTimestampUtc = ctx.ReceivedAtUtc,
                     ReceivedAtUtc = ctx.ReceivedAtUtc,
                     RawEventJson = ctx.RawJson
@@ -135,6 +145,7 @@ internal sealed class RoleEventHandler(EventPipeline pipeline) :
         EventType = RoleEventType.Created,
         NameAfter = e.Role.Name,
         ColorAfter = e.Role.Colors.PrimaryColor.Value,
+        PermissionsAfter = e.Role.PermissionBits(),
         EventTimestampUtc = ctx.ReceivedAtUtc,
         ReceivedAtUtc = ctx.ReceivedAtUtc,
         RawEventJson = ctx.RawJson,

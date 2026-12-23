@@ -26,6 +26,7 @@ public sealed class ProfileTests(PostgresFixture fixture) : IClassFixture<Postgr
         await _db.ReactionEvents.ExecuteDeleteAsync();
         await _db.VoiceStateEvents.ExecuteDeleteAsync();
         await _db.UserNameHistory.ExecuteDeleteAsync();
+        await _db.UserAvatarHistory.ExecuteDeleteAsync();
         await _db.Messages.ExecuteDeleteAsync();
         await _db.Channels.ExecuteDeleteAsync();
         await _db.Users.ExecuteDeleteAsync();

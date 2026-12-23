@@ -36,6 +36,7 @@ public sealed class DiscordDbContext(DbContextOptions<DiscordDbContext> options)
     public DbSet<MemberRoleSnapshotEntity> MemberRoleSnapshots => Set<MemberRoleSnapshotEntity>();
 
     public DbSet<UserNameHistoryEntity> UserNameHistory => Set<UserNameHistoryEntity>();
+    public DbSet<UserAvatarHistoryEntity> UserAvatarHistory => Set<UserAvatarHistoryEntity>();
 
     public DbSet<MessageEventEntity> MessageEvents => Set<MessageEventEntity>();
     public DbSet<ReactionEventEntity> ReactionEvents => Set<ReactionEventEntity>();

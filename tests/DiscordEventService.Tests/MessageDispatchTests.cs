@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using static DiscordEventService.Tests.GatewayHarness;
@@ -97,7 +96,4 @@ public sealed class MessageDispatchTests(PostgresFixture fixture) : IClassFixtur
          "author":{"id":"{{MemberId}}","username":"ola","discriminator":"0"},"member":{"roles":[],"joined_at":"2026-01-02T00:00:00Z"},
          "mentions":[],"mention_roles":[],"mention_everyone":false,"attachments":[],"embeds":[],"pinned":false,"tts":false,"flags":0,{{fields}}}
         """;
-
-    private static void AssertJson(string expected, string? actual) =>
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual ?? "null")), actual);
 }

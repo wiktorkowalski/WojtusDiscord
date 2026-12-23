@@ -10,5 +10,6 @@ internal sealed class ChannelEventEntityConfiguration : IEntityTypeConfiguration
     {
         builder.HasIndex(c => new { c.GuildDiscordId, c.EventTimestampUtc });
         builder.HasIndex(c => c.ChannelDiscordId);
+        builder.Property(c => c.ChangesJson).HasColumnType("jsonb");
     }
 }

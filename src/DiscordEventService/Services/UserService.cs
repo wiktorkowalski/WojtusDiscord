@@ -9,15 +9,22 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
 {
     public async Task<UpsertResult<Guid>> UpsertUserAsync(DiscordUser user)
     {
-        // Pre-query old values for name-history detection: the set-based upsert only does the
+        // Pre-query old values for the name and avatar history: the set-based upsert only does the
         // write, and on a 23505 race we have no reliable "before" to compare against.
         var existing = await db.Users
             .Where(u => u.DiscordId == user.Id)
-            .Select(u => new { u.Id, u.Username, u.GlobalName })
+            .Select(u => new { u.Id, u.Username, u.GlobalName, u.AvatarHash })
             .FirstOrDefaultAsync();
 
-        if (existing is not null && (UsernameChangedForHistory(existing.Username, user.Username) || existing.GlobalName != user.GlobalName))
-            return await UpdateUserWithNameHistoryAsync(user, existing.Username, existing.GlobalName, existing.Id);
+        // The stored row is the only "before" there is: DSharpPlus changes its cached user in place, so in
+        // GuildMemberUpdated the avatar before and after are the same.
+        if (existing is not null
+            && (UsernameChangedForHistory(existing.Username, user.Username)
+                || existing.GlobalName != user.GlobalName
+                || existing.AvatarHash != user.AvatarHash))
+        {
+            return await UpdateUserWithHistoryAsync(user, existing.Username, existing.GlobalName, existing.AvatarHash, existing.Id);
+        }
 
         return await UpsertUserUnchangedAsync(user);
     }
@@ -30,14 +37,14 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
     private static bool UsernameChangedForHistory(string? oldUsername, string? newUsername) =>
         !string.Equals(oldUsername, newUsername, StringComparison.OrdinalIgnoreCase);
 
-    // A name change is the only flow that issues a SECOND write (the history row) after
+    // A name or avatar change is the only flow that issues a SECOND write (the history row) after
     // updating the user. Do it as load-modify-save committed in a SINGLE SaveChanges so the
     // update and its history row land atomically (one implicit transaction, auto-retried under
     // EnableRetryOnFailure). This avoids an explicit transaction + ChangeTracker.Clear, which on
     // this shared DbContext would drop pending rows of batch-staging callers (e.g. the backfill
     // jobs upsert authors mid-batch while messages/reactions are staged for one SaveChanges).
-    private async Task<UpsertResult<Guid>> UpdateUserWithNameHistoryAsync(
-        DiscordUser user, string? oldUsername, string? oldGlobalName, Guid existingId)
+    private async Task<UpsertResult<Guid>> UpdateUserWithHistoryAsync(
+        DiscordUser user, string? oldUsername, string? oldGlobalName, string? oldAvatarHash, Guid existingId)
     {
         var usernameChanged = UsernameChangedForHistory(oldUsername, user.Username);
         var globalNameChanged = oldGlobalName != user.GlobalName;
@@ -45,7 +52,7 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
         var entity = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == user.Id);
         if (entity is null)
         {
-            logger.LogError("User upsert lost the row for user {UserId} after detecting a name change", user.Id);
+            logger.LogError("User upsert lost the row for user {UserId} after detecting a name or avatar change", user.Id);
             return UpsertResult<Guid>.Failure($"User upsert lost the row for DiscordId={user.Id}");
         }
 
@@ -54,17 +61,38 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
         entity.Discriminator = user.Discriminator;
         entity.AvatarHash = user.AvatarHash;
 
-        db.UserNameHistory.Add(new UserNameHistoryEntity
+        var nameChanged = usernameChanged || globalNameChanged;
+        if (nameChanged)
         {
-            UserId = existingId,
-            UsernameBefore = usernameChanged ? oldUsername : null,
-            UsernameAfter = usernameChanged ? user.Username : null,
-            GlobalNameBefore = globalNameChanged ? oldGlobalName : null,
-            GlobalNameAfter = globalNameChanged ? user.GlobalName : null,
-            ChangedAtUtc = DateTime.UtcNow
-        });
+            db.UserNameHistory.Add(new UserNameHistoryEntity
+            {
+                UserId = existingId,
+                UsernameBefore = usernameChanged ? oldUsername : null,
+                UsernameAfter = usernameChanged ? user.Username : null,
+                GlobalNameBefore = globalNameChanged ? oldGlobalName : null,
+                GlobalNameAfter = globalNameChanged ? user.GlobalName : null,
+                ChangedAtUtc = DateTime.UtcNow
+            });
+        }
+
+        if (oldAvatarHash != user.AvatarHash)
+        {
+            db.UserAvatarHistory.Add(new UserAvatarHistoryEntity
+            {
+                UserId = existingId,
+                AvatarHashBefore = oldAvatarHash,
+                AvatarHashAfter = user.AvatarHash,
+                ChangedAtUtc = DateTime.UtcNow
+            });
+        }
 
         await db.SaveChangesAsync();
+
+        if (oldAvatarHash != user.AvatarHash)
+            logger.LogInformation("Avatar changed for {UserId}: {OldAvatarHash} → {NewAvatarHash}", user.Id, oldAvatarHash, user.AvatarHash);
+
+        if (!nameChanged)
+            return UpsertResult<Guid>.Success(existingId);
 
         logger.LogInformation(
             "User name changed for {UserId}: username {OldUsername} → {NewUsername}, global name {OldGlobalName} → {NewGlobalName}",
@@ -77,7 +105,7 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
         return UpsertResult<Guid>.Success(existingId);
     }
 
-    // No name change (or a brand-new user): a single set-based upsert. One statement, race-safe
+    // No change of a name or the avatar (or a brand-new user): a single set-based upsert. One statement, race-safe
     // insert-or-update, and — unlike SaveChanges — it never flushes a caller's staged entities.
     private async Task<UpsertResult<Guid>> UpsertUserUnchangedAsync(DiscordUser user)
     {
