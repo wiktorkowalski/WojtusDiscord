@@ -319,9 +319,9 @@ public sealed class GuildEventDispatchTests : IAsyncLifetime
         await _gateway.StoredAsync(db => db.BotDowntimeIntervals.Where(d => d.EndedAtUtc != null));
     }
 
-    // GuildDownloadCompleted ends it when a new session starts without RESUMED.
+    // Only the two handlers. A real disconnect sends no event: GatewayGapTrackerTests.
     [Fact]
-    public async Task SocketClosedAndGuildDownloadCompleted_AreTheStartAndTheEndOfAGatewayDisconnect()
+    public async Task SocketClosedAndGuildDownloadCompletedHandlers_OpenAndCloseADowntime()
     {
         await _gateway.CloseSocketAsync();
         var row = await _gateway.StoredAsync(db => db.BotDowntimeIntervals);

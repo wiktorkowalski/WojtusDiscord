@@ -110,7 +110,8 @@ internal sealed class GatewayHarness : IAsyncDisposable
         await (Task)Dispatch.Invoke(_client, [payload])!;
     }
 
-    // For the events that DSharpPlus makes itself, without a frame that this client could get.
+    // For handlers that no frame of this client reaches. DSharpPlus raises GuildDownloadCompleted itself, once per process.
+    // It never raises SocketClosed (see GatewayGapTracker), so that test covers only the handler, not a real disconnect.
     private async Task RaiseAsync<T>(object?[] arguments, params (string Property, object Value)[] values) where T : DiscordEventArgs
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
