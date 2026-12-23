@@ -11,6 +11,7 @@ public sealed class GatewayGapTrackerTests
     [Fact]
     public void CurrentGapStart_IsTheLastConnectedTickBeforeTheGap()
     {
+        _gaps.FinishBoot();
         Tick(0, true);
         Tick(5, true);
         Tick(10, false);
@@ -43,6 +44,16 @@ public sealed class GatewayGapTrackerTests
         Tick(0, false);
         Assert.Null(GapStartAt(1));
         Assert.Null(Tick(5, true));
+    }
+
+    [Fact]
+    public void Observe_ReportsNoGapBeforeTheBootIsFinished()
+    {
+        Tick(0, true);
+        Tick(5, false);
+
+        Assert.Null(Tick(10, true));
+        Assert.Equal(Start, GapStartAt(11));
     }
 
     private GatewayGap? Tick(int second, bool isConnected) => _gaps.Observe(Start.AddSeconds(second), isConnected);

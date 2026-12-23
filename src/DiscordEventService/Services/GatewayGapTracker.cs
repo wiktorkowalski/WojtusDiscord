@@ -6,8 +6,9 @@ internal readonly record struct GatewayGap(DateTime StartedAtUtc, DateTime Ended
 // never dispatched, and GuildDownloadCompleted comes once per process, not once per connect.
 internal sealed class GatewayGapTracker
 {
-    // A gap that ended longer ago belongs to an earlier reconnect.
-    private static readonly TimeSpan RecentGap = TimeSpan.FromMinutes(1);
+    // A gap that ended longer ago belongs to an earlier reconnect. Long, because in a Discord outage the
+    // guild can come minutes after the gateway; too long only makes the backfill window wider.
+    private static readonly TimeSpan RecentGap = TimeSpan.FromMinutes(30);
 
     private readonly Lock _gate = new();
     private DateTime? _lastConnectedUtc;
@@ -29,8 +30,9 @@ internal sealed class GatewayGapTracker
             if (isConnected)
             {
                 _lastConnectedUtc = nowUtc;
-                // No start = the first connect of the process; the boot records that gap itself.
-                return wasDown && _gapStartUtc is { } start ? new GatewayGap(start, nowUtc) : null;
+                // Not before the boot is finished: a newer downtime row would hide the gap from before
+                // the boot from ResolveGapStartAsync.
+                return wasDown && _isBootFinished && _gapStartUtc is { } start ? new GatewayGap(start, nowUtc) : null;
             }
 
             if (!wasDown)
