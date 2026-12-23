@@ -17,7 +17,7 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223185045_AddVoiceChannelEvents";
+    public override string LastMigrationId => "20261223185748_AddMessageDetails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1866,6 +1866,10 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("flags");
 
+                b.Property<string>("ForwardJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("forward_json");
+
                 b.Property<Guid>("GuildId")
                     .HasColumnType("uuid")
                     .HasColumnName("guild_id");
@@ -1886,9 +1890,21 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_updated_utc");
 
+                b.Property<string>("PollJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("poll_json");
+
                 b.Property<long?>("ReplyToDiscordId")
                     .HasColumnType("bigint")
                     .HasColumnName("reply_to_discord_id");
+
+                b.Property<string>("StickersJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("stickers_json");
+
+                b.Property<int?>("Type")
+                    .HasColumnType("integer")
+                    .HasColumnName("type");
 
                 b.HasKey("Id")
                     .HasName("pk_messages");

@@ -154,22 +154,7 @@ internal sealed class BootQuickSyncService(
 
         var (_, inserted) = await db.Messages.GetOrInsertAsync(
             m => m.DiscordId == message.Id,
-            () => new MessageEntity
-            {
-                DiscordId = message.Id,
-                ChannelId = channelId,
-                GuildId = guildId,
-                AuthorId = authorId,
-                Content = string.IsNullOrEmpty(message.Content) ? null : message.Content,
-                ReplyToDiscordId = message.ReferencedMessage?.Id,
-                HasAttachments = message.Attachments.Count > 0,
-                HasEmbeds = message.Embeds.Count > 0,
-                AttachmentsJson = attachmentsJson,
-                EmbedsJson = embedsJson,
-                Flags = (int)(message.Flags ?? 0),
-                CreatedAtUtc = message.Timestamp.UtcDateTime,
-                EditedAtUtc = message.EditedTimestamp?.UtcDateTime
-            });
+            () => MessageRow.Build(message, guildId, channelId, authorId));
 
         if (!inserted) return false;
 
@@ -183,7 +168,7 @@ internal sealed class BootQuickSyncService(
             Content = string.IsNullOrEmpty(message.Content) ? null : message.Content,
             HasAttachments = message.Attachments.Count > 0,
             HasEmbeds = message.Embeds.Count > 0,
-            ReplyToMessageDiscordId = message.ReferencedMessage?.Id,
+            ReplyToMessageDiscordId = MessageRow.ReplyTo(message),
             AttachmentsJson = attachmentsJson,
             EmbedsJson = embedsJson,
             EventTimestampUtc = message.Timestamp.UtcDateTime,
