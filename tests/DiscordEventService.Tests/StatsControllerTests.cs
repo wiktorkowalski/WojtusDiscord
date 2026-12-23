@@ -250,6 +250,25 @@ public sealed class StatsControllerTests(PostgresFixture fixture) : IClassFixtur
         _db.ChangeTracker.Clear();
     }
 
+    [Fact]
+    public async Task Reactions_CountTheBackfilledTwinOfALiveReactionOnce()
+    {
+        var controller = new StatsController(_db);
+        var totalBefore = (await controller.Overview(new FixedMemeIndexSummaryReader(), default)).Value!.TotalReactions;
+        var emojisBefore = (await controller.TopEmojis(default)).Value!.Sum(e => e.Count);
+
+        var twin = Reaction(Alice, 742554855180206203UL, 1UL, "twin", null);
+        twin.EventType = ReactionEventType.Backfilled;
+        var live = Reaction(Alice, 742554855180206203UL, 1UL, "twin", null);
+        var historic = Reaction(Alice, 742554855180206203UL, 1UL, "historic", null);
+        historic.EventType = ReactionEventType.Backfilled;
+        _db.ReactionEvents.AddRange(live, twin, historic);
+        await _db.SaveChangesAsync();
+
+        Assert.Equal(totalBefore + 2, (await controller.Overview(new FixedMemeIndexSummaryReader(), default)).Value!.TotalReactions);
+        Assert.Equal(emojisBefore + 2, (await controller.TopEmojis(default)).Value!.Sum(e => e.Count));
+    }
+
     private static MessageEntity Message(Guid authorId, Guid channelId, Guid guildId, ulong discordId) => new MessageEntity
     {
         DiscordId = discordId,

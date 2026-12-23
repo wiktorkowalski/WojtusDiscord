@@ -23,9 +23,17 @@ public sealed class StatsController(DiscordDbContext db) : ControllerBase
 
     // "Present" reactions in raw SQL: Added (0) live + Backfilled (4) historical (Removed/
     // Cleared/EmojiCleared excluded; filtering to 0 alone under-counts ~30x). The raw-SQL
-    // mirror of ReactionEventQueryExtensions.WherePresent(); prefix with a table alias where
-    // the query uses one, e.g. $"... r.{ReactionPresentSql}".
-    private const string ReactionPresentSql = "event_type IN (0, 4)";
+    // mirror of ReactionEventQueryExtensions.WherePresent(), the twin of a live reaction left out.
+    // For a query that reads reaction_events without an alias.
+    private const string ReactionPresentSql =
+        """
+        (event_type = 0 OR (event_type = 4 AND NOT EXISTS (
+            SELECT 1 FROM reaction_events live
+            WHERE live.event_type = 0
+              AND live.message_discord_id = reaction_events.message_discord_id
+              AND live.user_discord_id = reaction_events.user_discord_id
+              AND live.emote_name = reaction_events.emote_name)))
+        """;
 
     // List-size tuning knobs for the dashboard endpoints.
     private const int OverviewTopEmojis = 5;
