@@ -6,6 +6,7 @@ using DiscordEventService.Services;
 using DiscordEventService.Services.Conversation;
 using DiscordEventService.Services.GatewayFrames;
 using DSharpPlus;
+using DSharpPlus.Entities;
 using DSharpPlus.EventArgs;
 using DSharpPlus.Clients;
 using Hangfire;
@@ -125,7 +126,9 @@ internal sealed class GatewayHarness : IAsyncDisposable
         [], (nameof(SocketClosedEventArgs.CloseCode), 4000), (nameof(SocketClosedEventArgs.CloseMessage), "test"));
 
     // The orchestrator of a client that never connected reports no ready shard, so the last GUILD_CREATE does not raise it.
-    public Task CompleteGuildDownloadAsync() => RaiseAsync<GuildDownloadCompletedEventArgs>([_client.Guilds]);
+    // No guilds: the handler starts a quick sync for each one, and that calls Discord's REST API.
+    public Task CompleteGuildDownloadAsync() =>
+        RaiseAsync<GuildDownloadCompletedEventArgs>([new Dictionary<ulong, DiscordGuild>()]);
 
     // DSharpPlus does not await its handlers, so the row comes a moment later. Exactly one row must match.
     public async Task<T> StoredAsync<T>(Func<DiscordDbContext, IQueryable<T>> query) =>
