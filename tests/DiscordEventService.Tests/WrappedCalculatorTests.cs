@@ -709,6 +709,8 @@ public sealed class WrappedCalculatorTests
     [Theory]
     [InlineData("dziadek na rowerze", true)]
     [InlineData("dziadek w szpitalu", false)]
+    [InlineData("dziadek ||w szpitalu||", false)]
+    [InlineData("> dziadek w szpitalu\njedzie rower", false)]
     public void Quotes_AMessageWithASensitiveWord_IsNeverShown(string caption, bool shown)
     {
         var data = Everything(People(new WrappedTestData()));
@@ -723,6 +725,62 @@ public sealed class WrappedCalculatorTests
         Assert.Equal(shown, story.Server.Hit!.Content == caption);
         Assert.Equal(shown, story.Personal(Ala)!.Hit!.Content == caption);
         Assert.Equal(shown, story.Personal(Ala)!.Memes!.Top!.Content == caption);
+    }
+
+    [Fact]
+    public void Quote_ASpoiler_StaysHidden()
+    {
+        var data = Everything(People(new WrappedTestData()));
+        var hit = data.Message(Ala, Memes, WrappedTestData.Local(2026, 9, 1), "zabójcą jest ||ogrodnik|| z parteru");
+        foreach (var fan in new[] { Bob, Cyd, Dan, Ewa })
+            data.React(hit, fan, "😂", addedAtUtc: hit.CreatedAtUtc.AddSeconds(30));
+
+        var story = new WrappedStory(data.Build(), WrappedTestData.Year(2026), new ErrorLog());
+
+        Assert.Equal("zabójcą jest ▇▇▇ z parteru", story.Server.Hit!.Content);
+    }
+
+    // Every week of the year: as many active weeks as weeks, never one more.
+    [Fact]
+    public void Streak_AMessageEveryDayOfAYear_HasNoMoreActiveWeeksThanWeeks()
+    {
+        var data = People(new WrappedTestData());
+        data.Messages(Ala, General, WrappedTestData.Local(2025, 1, 1, 12), 365, TimeSpan.FromDays(1), i => $"dzień {i}");
+
+        var streak = new WrappedStory(data.Build(), WrappedTestData.Year(2025), new ErrorLog()).Personal(Ala)!.Streak!;
+
+        Assert.Equal(53, streak.ActiveWeeks);
+        Assert.Equal(53, streak.Weeks);
+    }
+
+    // A past year is measured against the years before it, not against the ones that came later.
+    [Fact]
+    public void History_TheRecordOfAPastYear_NamesAnEarlierYear()
+    {
+        var data = People(new WrappedTestData());
+        data.Messages(Ala, General, WrappedTestData.Local(2023, 3, 1), 20, TimeSpan.FromHours(5), i => $"a {i}");
+        data.Messages(Ala, General, WrappedTestData.Local(2024, 3, 1), 60, TimeSpan.FromHours(5), i => $"b {i}");
+        data.Messages(Ala, General, WrappedTestData.Local(2025, 3, 1), 40, TimeSpan.FromHours(5), i => $"c {i}");
+
+        var history = new WrappedStory(data.Build(), WrappedTestData.Year(2024), new ErrorLog()).Personal(Ala)!.History!;
+
+        Assert.Equal("record", history.Verdict);
+        Assert.Equal(2023, history.VerdictYear);
+    }
+
+    // Two people who trade forty messages in one sitting had one conversation.
+    [Fact]
+    public void People_OneLongTalk_IsOneConversation()
+    {
+        var data = People(new WrappedTestData());
+        var start = WrappedTestData.Local(2025, 3, 1, 20);
+        for (var i = 0; i < 40; i++)
+            data.Message(i % 2 == 0 ? Ala : Bob, General, start.AddMinutes(i), $"kwestia {i}");
+        data.Messages(Cyd, General, WrappedTestData.Local(2025, 5, 1), 30, TimeSpan.FromHours(5), i => $"cyd {i}");
+
+        var people = new WrappedStory(data.Build(), WrappedTestData.Year(2025), new ErrorLog()).Personal(Ala)!.People!;
+
+        Assert.Equal(1, Assert.Single(people.Orbit, b => b.Member.Id == Bob).Chats);
     }
 
     // A personal story is the story of a period: a year the member sat out, or was not here

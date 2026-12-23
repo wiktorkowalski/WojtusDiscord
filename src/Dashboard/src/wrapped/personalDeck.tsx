@@ -14,6 +14,7 @@ import {
   clip,
   count,
   dec,
+  earlierYear,
   duration,
   flattering,
   hourLabel,
@@ -49,7 +50,7 @@ export type StoryPrivacy = 'owner' | 'admins' | null
 
 function cover(d: WrappedPersonal, privacy: StoryPrivacy): SlideSpec {
   const all = d.period.year === null
-  const since = utcYear(d.tenure.firstMessageUtc ?? d.tenure.joinedAtUtc)
+  const since = earlierYear(d.tenure.firstMessageUtc, d.tenure.joinedAtUtc)
   const stamp = asOf(d.period)
   return spec(
     'cover',
@@ -153,8 +154,8 @@ function volume(d: WrappedPersonal): SlideSpec | null {
           v.shareOfServer >= 0.01 && { value: pct(v.shareOfServer), label: 'całego serwera to ty' },
           v.replies > 0 && { value: nf(v.replies), label: `${plural(v.replies, N.reply)} komuś` },
           v.questions > 0 && { value: nf(v.questions), label: `${plural(v.questions, N.time)} kończysz pytajnikiem` },
-          v.attachments > 0 && { value: nf(v.attachments), label: plural(v.attachments, N.attachment) },
-          v.links > 0 && { value: nf(v.links), label: plural(v.links, N.link) },
+          v.attachments > 0 && { value: nf(v.attachments), label: `${plural(v.attachments, N.message)} z załącznikiem` },
+          v.links > 0 && { value: nf(v.links), label: `${plural(v.links, N.message)} z linkiem` },
         ]}
       />
     </>,
@@ -293,7 +294,7 @@ function rhythm(d: WrappedPersonal): SlideSpec | null {
           { value: WEEKDAYS[r.peakWeekday] ?? '', label: 'ulubiony dzień tygodnia' },
           r.latestNightLocal !== null && {
             value: localTime(r.latestNightLocal),
-            label: `najpóźniej w nocy: ${localDay(r.latestNightLocal)}`,
+            label: `najpóźniej w nocy: ${localDay(r.latestNightLocal, d.period.year === null)}`,
           },
           r.nightShare >= 0.03 && { value: pct(r.nightShare), label: 'wiadomości między północą a piątą' },
         ]}
@@ -340,7 +341,7 @@ function streak(d: WrappedPersonal): SlideSpec | null {
       )}
       {s !== null && heroIsStreak && s.streakStartLocal !== null && s.streakEndLocal !== null && (
         <p className="wr-note">
-          od {localDay(s.streakStartLocal)} do {localDay(s.streakEndLocal)}
+          od {localDay(s.streakStartLocal, d.period.year === null)} do {localDay(s.streakEndLocal, d.period.year === null)}
         </p>
       )}
       {jab !== null && <p className="wr-p">{jab}</p>}
@@ -354,7 +355,7 @@ function streak(d: WrappedPersonal): SlideSpec | null {
                 {record.isNew && <NewBadge />}
               </span>
               <small>
-                {RECORD[record.kind].unit}
+                {RECORD[record.kind].unit(record.value)}
                 {record.local !== null && ` · ${localDay(record.local, !record.isNew)}`}
               </small>
             </div>
@@ -368,14 +369,14 @@ function streak(d: WrappedPersonal): SlideSpec | null {
           s !== null &&
             s.comebackGapDays !== null &&
             s.comebackLocal !== null && {
-              value: localDay(s.comebackLocal),
-              label: `wielki powrót po ${count(s.comebackGapDays, N.day)}. Serwer odetchnął.`,
+              value: localDay(s.comebackLocal, d.period.year === null),
+              label: `wielki powrót po ${nf(s.comebackGapDays)} dniach. Serwer odetchnął.`,
             },
           lastReached !== null && {
             value: `${nf(lastReached.number)}.`,
-            label: `wiadomość w karierze: ${utcDay(lastReached.atUtc)}`,
+            label: `wiadomość w karierze: ${utcDay(lastReached.atUtc, d.period.year === null)}`,
           },
-          m !== null && {
+          m !== null && !d.period.isComplete && {
             value: nf(m.next),
             label: m.nextEstimateUtc !== null ? `następny próg, prognoza: ${utcMonthYear(m.nextEstimateUtc)}` : 'następny próg do zdobycia',
           },
@@ -390,9 +391,10 @@ function channels(d: WrappedPersonal): SlideSpec | null {
   const list = d.channels
   if (list.length === 0) return null
   const top = list[0]
-  const rows = (
+  // The quiz reveal has less room: five bars push the sentence under them off the slide.
+  const rows = (take: number) => (
     <Rows
-      items={list.slice(0, 5).map((channel, i) => ({
+      items={list.slice(0, take).map((channel, i) => ({
         key: channel.id,
         label: channelLabel(channel),
         value: channel.messages,
@@ -426,7 +428,7 @@ function channels(d: WrappedPersonal): SlideSpec | null {
           right="Trafione. Znasz się jak zły szeląg."
           wrong={`Pudło. To ${channelLabel(top)}. Spokojnie, mało kto zna samego siebie.`}
         >
-          {rows}
+          {rows(3)}
           {landlord}
         </Quiz>
       </>,
@@ -442,7 +444,7 @@ function channels(d: WrappedPersonal): SlideSpec | null {
       <Kicker>Twoje kanały</Kicker>
       <h2 className="wr-h">{channelLabel(top)}: tu mieszkasz.</h2>
       <div className="wr-air" />
-      {rows}
+      {rows(5)}
       <div className="wr-grow" />
       {landlord}
     </>,
@@ -536,7 +538,7 @@ function laugh(d: WrappedPersonal): SlideSpec | null {
       {l.longestLaugh !== null && (
         <p className="wr-p" style={{ overflowWrap: 'anywhere' }}>
           Rekord: <b>{clip(l.longestLaugh, 28)}</b> ({count(l.longestLaugh.length, N.sign)}
-          {l.longestLaughLocal !== null && `, ${localDay(l.longestLaughLocal)}`}). Coś musiało być naprawdę dobre.
+          {l.longestLaughLocal !== null && `, ${localDay(l.longestLaughLocal, d.period.year === null)}`}). Coś musiało być naprawdę dobre.
         </p>
       )}
       <Facts
@@ -669,11 +671,11 @@ function style(d: WrappedPersonal): SlideSpec | null {
           s.meanRun >= 1.3 && { value: dec(s.meanRun), label: 'wiadomości pod rząd, średnio' },
           s.longestMessageLength >= 200 && {
             value: nf(s.longestMessageLength),
-            label: `znaków: najdłuższa ściana${s.longestMessageLocal !== null ? `, ${localDay(s.longestMessageLocal)}` : ''}`,
+            label: `${plural(s.longestMessageLength, N.sign)}: najdłuższa ściana${s.longestMessageLocal !== null ? `, ${localDay(s.longestMessageLocal, d.period.year === null)}` : ''}`,
           },
           s.monologueMessages >= 6 && {
             value: nf(s.monologueMessages),
-            label: `wiadomości pod rząd: monolog${s.monologueLocal !== null ? `, ${localDay(s.monologueLocal)}` : ''}`,
+            label: `wiadomości pod rząd: monolog${s.monologueLocal !== null ? `, ${localDay(s.monologueLocal, d.period.year === null)}` : ''}`,
           },
           s.stretchWord !== null &&
             s.stretchLength >= 5 && {
@@ -786,7 +788,7 @@ function reactions(d: WrappedPersonal): SlideSpec | null {
           },
           r.medianReactionSeconds !== null && { value: seconds(r.medianReactionSeconds), label: 'refleks: tyle mija, zanim klikniesz' },
           r.firstReactions >= 5 && { value: nf(r.firstReactions), label: `${plural(r.firstReactions, N.time)} pierwsza reakcja jest twoja` },
-          r.selfReactions >= 3 && { value: nf(r.selfReactions), label: 'reakcji pod własnymi wiadomościami. Pewność siebie.' },
+          r.selfReactions >= 3 && { value: nf(r.selfReactions), label: `${plural(r.selfReactions, N.reaction)} pod własnymi wiadomościami. Pewność siebie.` },
           r.distinctEmotes >= 5 && { value: nf(r.distinctEmotes), label: `${plural(r.distinctEmotes, N.emote)} w arsenale` },
         ]}
         max={4}
@@ -919,7 +921,7 @@ function conversations(d: WrappedPersonal): SlideSpec | null {
       </p>
       {c.summoned !== null && (
         <p className="wr-p">
-          Kiedy zaczynasz, najczęściej przybiega <Person member={c.summoned} size="1.5em" /> ({pct(c.summonedRate)} rozmów).
+          Kiedy zaczynasz, częściej niż zwykle przybiega <Person member={c.summoned} size="1.5em" /> ({pct(c.summonedRate)} rozmów).
         </p>
       )}
       {rally !== null && other !== null && (
@@ -975,7 +977,7 @@ function voice(d: WrappedPersonal): SlideSpec | null {
           <b>{dec(longest.hours)}</b>
           <span>{plural(longest.hours, N.hour)}: najdłuższa posiadówka. Krzesło prosi o litość.</span>
           <small>
-            {utcDay(longest.startUtc)}
+            {utcDay(longest.startUtc, d.period.year === null)}
             {longest.with.length > 0 && ` · z: ${longest.with.slice(0, 3).map((m) => m.name).join(', ')}`}
           </small>
         </div>
@@ -1007,7 +1009,7 @@ function voiceHabits(d: WrappedPersonal): SlideSpec | null {
     v.closed >= 3 && { value: nf(v.closed), label: `${plural(v.closed, N.time)} gasisz światło` },
     v.waitedMinutes >= 20 && { value: duration(v.waitedMinutes), label: 'czekania, aż ktoś dołączy. Wierność.' },
     v.streamingHours >= 1 && { value: hours(v.streamingHours), label: 'streamu ekranu' },
-    v.biggestGathering >= 3 && { value: nf(v.biggestGathering), label: 'osób naraz: twój rekord' },
+    v.biggestGathering >= 3 && { value: nf(v.biggestGathering), label: `${plural(v.biggestGathering, N.person)} naraz: twój rekord` },
     v.videoHours >= 1 && { value: hours(v.videoHours), label: 'z włączoną kamerką' },
     v.deafenedShare >= 0.1 && { value: pct(v.deafenedShare), label: 'czasu z wyłączonym dźwiękiem' },
     v.afkChannelHours >= 1 && { value: hours(v.afkChannelHours), label: 'na kanale AFK. Dobrze się spało?' },
@@ -1056,7 +1058,7 @@ function games(d: WrappedPersonal): SlideSpec | null {
         {clip(top.name, 26)}: {hours(top.hours)}.
       </h2>
       <p className="wr-p">
-        {g.topShare >= 0.7 ? 'To już nie hobby, to drugi etat.' : top.hours >= 100 ? 'Setka pękła. Gra powinna ci wysłać kartkę na święta.' : 'Numer jeden na twojej liście.'}
+        {g.topShare >= 0.7 && top.activeHours >= 100 ? 'To już nie hobby, to drugi etat.' : top.hours >= 100 ? 'Setka pękła. Gra powinna ci wysłać kartkę na święta.' : 'Numer jeden na twojej liście.'}
       </p>
       <div className="wr-air" />
       <Rows
@@ -1088,11 +1090,11 @@ function games(d: WrappedPersonal): SlideSpec | null {
           g.lateNightGame !== null &&
             g.lateNightLocal !== null && {
               value: localTime(g.lateNightLocal),
-              label: `najpóźniej: ${clip(g.lateNightGame, 26)}, ${localDay(g.lateNightLocal)}`,
+              label: `najpóźniej: ${clip(g.lateNightGame, 26)}, ${localDay(g.lateNightLocal, d.period.year === null)}`,
             },
           g.coPlayer !== null && {
             value: g.coPlayer.member.name,
-            label: `${hours(g.coPlayer.value)} razem${g.coPlayGame !== null ? ` w ${clip(g.coPlayGame, 26)}` : ''}`,
+            label: `${hours(g.coPlayer.value)} razem${g.coPlayGame !== null ? `, najczęściej w ${clip(g.coPlayGame, 26)}` : ''}`,
           },
           g.lateNights >= 2 && { value: nf(g.lateNights), label: `${plural(g.lateNights, ['zarwana noc', 'zarwane noce', 'zarwanych nocy'])} przed dniem roboczym` },
           g.playedOnce.length > 0 && {
@@ -1167,7 +1169,7 @@ function memes(d: WrappedPersonal): SlideSpec | null {
     <>
       <Kicker>Memy</Kicker>
       <Big value={m.posted} />
-      <p className="wr-unit">{plural(m.posted, N.meme)} wrzuconych na serwer</p>
+      <p className="wr-unit">{plural(m.posted, ['mem wrzucony', 'memy wrzucone', 'memów wrzuconych'])} na serwer</p>
       {flattering(m.rank, m.rankOf) && (
         <div className="wr-chips">
           <RankChip rank={m.rank} of={m.rankOf} />
@@ -1180,7 +1182,7 @@ function memes(d: WrappedPersonal): SlideSpec | null {
       )}
       {m.top !== null && (
         <p className="wr-p">
-          Twój najlepszy: {count(m.top.reactors, N.person)} z reakcją, {utcDay(m.top.createdAtUtc)}. Kurator sztuki współczesnej.
+          Twój najlepszy: {count(m.top.reactors, N.person)} z reakcją, {utcDay(m.top.createdAtUtc, d.period.year === null)}. Kurator sztuki współczesnej.
         </p>
       )}
       {(tags.length > 0 || m.franchise !== null) && (
@@ -1210,17 +1212,17 @@ function quirks(d: WrappedPersonal): SlideSpec | null {
     q.botQuestions > 0 && { value: nf(q.botQuestions), label: `${plural(q.botQuestions, N.question)} do mnie. Koszt: ${usd(q.botCostUsd)}. Płaci admin.` },
     q.mentionsReceived >= 3 && { value: nf(q.mentionsReceived), label: `${plural(q.mentionsReceived, N.time)} ktoś cię pinguje. Ktoś tu na ciebie liczy.` },
     q.mostMentioned !== null && { value: q.mostMentioned.member.name, label: `twój ulubiony ping: ${count(q.mostMentioned.value, N.time)}` },
-    q.deleted >= 2 && { value: nf(q.deleted), label: 'usuniętych wiadomości. Widziałem. Nic nie powiem.' },
+    q.deleted >= 2 && { value: nf(q.deleted), label: `${plural(q.deleted, ['usunięta wiadomość', 'usunięte wiadomości', 'usuniętych wiadomości'])}. Widziałem. Nic nie powiem.` },
     q.topDomain !== null && { value: clip(q.topDomain, 24), label: `ulubione źródło linków: ${count(q.topDomainCount, N.time)}` },
     q.capsMessages >= 3 && { value: nf(q.capsMessages), label: 'WIADOMOŚCI CAPSEM' },
     q.oldReactions >= 2 && {
       value: nf(q.oldReactions),
-      label: `reakcji pod starociami${q.oldestReactionYear !== null ? ` (najstarszy z ${q.oldestReactionYear})` : ''}. Archeologia.`,
+      label: `${plural(q.oldReactions, N.reaction)} pod starociami${q.oldestReactionYear !== null ? ` (najstarszy z ${q.oldestReactionYear})` : ''}. Archeologia.`,
     },
     q.pollVotes >= 2 && { value: nf(q.pollVotes), label: `${plural(q.pollVotes, N.vote)} w ankietach. Demokracja.` },
     q.nameChanges >= 1 && { value: nf(q.nameChanges), label: `${plural(q.nameChanges, ['zmiana nicku', 'zmiany nicku', 'zmian nicku'])}` },
-    q.mostEditsOnOneMessage >= 3 && { value: nf(q.mostEditsOnOneMessage), label: 'poprawek jednej wiadomości. Do skutku.' },
-    q.emotesInText >= 5 && { value: nf(q.emotesInText), label: 'emotek wklejonych w tekst' },
+    q.mostEditsOnOneMessage >= 3 && { value: nf(q.mostEditsOnOneMessage), label: `${plural(q.mostEditsOnOneMessage, ['poprawka', 'poprawki', 'poprawek'])} jednej wiadomości. Do skutku.` },
+    q.emotesInText >= 5 && { value: nf(q.emotesInText), label: `${plural(q.emotesInText, ['emotka wklejona', 'emotki wklejone', 'emotek wklejonych'])} w tekst` },
     q.mentionsGiven >= 3 && { value: nf(q.mentionsGiven), label: `${plural(q.mentionsGiven, N.time)} kogoś pingujesz` },
   ]
   const shown = facts.filter(Boolean)
@@ -1257,14 +1259,14 @@ function card(d: WrappedPersonal): SlideSpec | null {
   const stats: CardStat[] = []
   if (d.volume !== null) stats.push({ value: nf(d.volume.messages), label: plural(d.volume.messages, N.message) })
   if (d.voice !== null && d.voice.hours >= 1) stats.push({ value: hours(d.voice.hours), label: 'na głosowym' })
-  if (d.reactions !== null && d.reactions.received > 0) stats.push({ value: nf(d.reactions.received), label: 'zebranych reakcji' })
+  if (d.reactions !== null && d.reactions.received > 0) stats.push({ value: nf(d.reactions.received), label: plural(d.reactions.received, ['zebrana reakcja', 'zebrane reakcje', 'zebranych reakcji']) })
   if (stats.length < 3 && d.streak !== null) stats.push({ value: nf(d.streak.activeDays), label: plural(d.streak.activeDays, ['aktywny dzień', 'aktywne dni', 'aktywnych dni']) })
   if (stats.length < 3 && d.history !== null) stats.push({ value: nf(d.history.allTimeMessages), label: 'wiadomości od początku' })
 
   const topEmote = d.reactions?.topGiven[0]?.emote ?? null
   const closest = d.people?.orbit[0]?.member ?? null
   const home = d.channels[0] ?? null
-  const since = utcYear(d.tenure.firstMessageUtc ?? d.tenure.joinedAtUtc)
+  const since = earlierYear(d.tenure.firstMessageUtc, d.tenure.joinedAtUtc)
   const serial = d.tenure.tenureRank > 0 ? `nr ${d.tenure.tenureRank}/${d.tenure.tenureOf}` : null
 
   return spec(

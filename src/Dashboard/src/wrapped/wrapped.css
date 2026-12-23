@@ -548,7 +548,7 @@
 .wr-since {
   position: absolute;
   top: 3.3em;
-  right: 1.5em;
+  right: 46px; /* left of the pause button */
   font: 500 0.6em var(--wr-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1227,7 +1227,8 @@
 .wr-orbit-me,
 .wr-orbit-node {
   position: absolute;
-  transform: translate(-50%, -50%);
+  /* Not transform: the wr-pop animation replaces that one. */
+  translate: -50% -50%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1965,7 +1966,8 @@
   cursor: pointer;
   transform-style: preserve-3d;
   transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-  animation: wr-card-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* Not "both": a filled animation would hold the transform and the card could not flip. */
+  animation: wr-card-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .wr-card.is-flipped {

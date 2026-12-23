@@ -182,6 +182,12 @@ export function utcYear(utc: string | null | undefined): number | null {
   return parseLocal(toLocalStamp(utc))?.year ?? null
 }
 
+/** The year of the earlier of two instants, either of which can be missing. */
+export function earlierYear(a: string | null, b: string | null): number | null {
+  if (a === null || b === null) return utcYear(a ?? b)
+  return utcYear(Date.parse(a) <= Date.parse(b) ? a : b)
+}
+
 /** "luty 2026" / "lutego" for the "counted since" notes. */
 export function utcMonthGen(utc: string | null | undefined): string {
   const p = parseLocal(toLocalStamp(utc))
