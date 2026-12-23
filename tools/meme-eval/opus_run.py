@@ -14,8 +14,7 @@ continues from that file: an attachment in a batch or in "skipped" is never expo
     opus_run.py status   --run-dir D
 
 <source> is where the attachment list comes from. The script only runs one SELECT there:
-    --source prod  --pg-host H --pg-port P [--pg-db discord_event_service]   (password: env PGPASSWORD
-                   or --pg-password-file; psql runs in a postgres:18 container, session read-only)
+    --source prod  psql in the prod container over "ssh orion", as the read-only role wojtus_agent
     --source local [--pg-db meme_eval] [--container wojtus-postgres]
 
 export lists the image attachments of the channel like MemeSampleService does (message not
@@ -34,7 +33,6 @@ import argparse
 import collections
 import datetime
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -89,20 +87,11 @@ def now():
 
 def psql_command(args):
     if args.source == "local":
-        return ["docker", "exec", "-i", args.container, "psql", "-U", "postgres", "-d", args.pg_db or "meme_eval"], None
+        return ["docker", "exec", "-i", args.container, "psql", "-U", "postgres", "-d", args.pg_db or "meme_eval"]
 
-    if not args.pg_host or not args.pg_port:
-        sys.exit("--source prod needs --pg-host and --pg-port")
-    env = dict(os.environ)
-    if args.pg_password_file:
-        env["PGPASSWORD"] = args.pg_password_file.read_text().strip()
-    if not env.get("PGPASSWORD"):
-        sys.exit("--source prod needs the password in env PGPASSWORD or in --pg-password-file")
-    # The password and the read-only switch reach the container by name only, never on a command line.
-    env["PGOPTIONS"] = "-c default_transaction_read_only=on"
-    return ["docker", "run", "--rm", "-i", "-e", "PGPASSWORD", "-e", "PGOPTIONS", "postgres:18", "psql",
-            "-h", args.pg_host, "-p", str(args.pg_port), "-U", args.pg_user,
-            "-d", args.pg_db or "discord_event_service"], env
+    # The database has no published port. The role can only read and needs no password in the container.
+    return ["ssh", "orion", "docker", "exec", "-i", "wojtus-postgres", "psql",
+            "-U", "wojtus_agent", "-d", args.pg_db or "discord_event_service"]
 
 
 def load_candidates(args):
@@ -111,8 +100,7 @@ def load_candidates(args):
            "FROM messages m JOIN channels c ON c.id = m.channel_id "
            f"WHERE c.discord_id = {int(args.channel)} AND m.has_attachments AND NOT m.is_deleted "
            "AND m.attachments_json IS NOT NULL ORDER BY m.discord_id;")
-    command, env = psql_command(args)
-    result = subprocess.run(command + ["-At", "-v", "ON_ERROR_STOP=1"], input=sql, capture_output=True, text=True, env=env)
+    result = subprocess.run(psql_command(args) + ["-At", "-v", "ON_ERROR_STOP=1"], input=sql, capture_output=True, text=True)
     if result.returncode:
         sys.exit(f"the attachment query failed: {result.stderr.strip()}")
 
@@ -287,6 +275,9 @@ def export_batch(name, pending, args, token):
 
 
 def command_export(args):
+    # The state file is the only record of what is done. Without it every meme since 2017 is pending again.
+    if not args.new_run and not (args.run_dir / "state.json").exists():
+        sys.exit(f"no state.json in {args.run_dir}: use the run dir of the main checkout, or --new-run for a new corpus")
     state = load_state(args.run_dir)
     state.setdefault("channel_discord_id", str(args.channel))
     candidates = load_candidates(args)
@@ -433,11 +424,8 @@ def main():
     export.add_argument("--batches", type=int, default=1, help="0 = only count what is pending")
     export.add_argument("--batch-size", type=int, default=40)
     export.add_argument("--source", choices=["prod", "local"], required=True)
-    export.add_argument("--pg-host")
-    export.add_argument("--pg-port")
-    export.add_argument("--pg-user", default="postgres")
+    export.add_argument("--new-run", action="store_true", help="start a run dir that has no state file yet")
     export.add_argument("--pg-db")
-    export.add_argument("--pg-password-file", type=pathlib.Path)
     export.add_argument("--container", default="wojtus-postgres")
 
     adopt = command("adopt", command_adopt)

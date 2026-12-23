@@ -7,7 +7,7 @@ HasNullRequiredField) and add the contract of the prompt file: no extra members,
 model_id, no names on a cut-out, every attachment id in the manifest.
 
     python3 validate_batch.py <batch.json> --manifest <batch dir>/manifest.json
-                              [--model-id claude-code/claude-opus-5.5] [--require-all]
+                              [--model-id claude-code/claude-opus-5.6] [--require-all]
 
 --require-all: every attachment of the manifest must have an item (one file for the whole batch).
 
@@ -23,7 +23,7 @@ import json
 import pathlib
 import sys
 
-DEFAULT_MODEL_ID = "claude-code/claude-opus-5.5"  # opus-annotation-prompt.md
+DEFAULT_MODEL_ID = "claude-code/claude-opus-5.6"  # opus-annotation-prompt.md
 PROMPT_VERSIONS = {"v4"}  # OpenRouterClient.KnownPromptVersions
 MAX_BATCH = 500  # MemeAnnotationImportEndpoints.MaxBatchSize
 

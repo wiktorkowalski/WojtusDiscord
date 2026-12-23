@@ -1,5 +1,3 @@
-> **Prod access does not work since the 2026-11-07 move to orion** (no published DB or bot port, no stored DB password). See `.claude/skills/meme-catchup/SKILL.md`.
-
 # Opus annotation run (#371)
 
 Annotates the meme corpus with Claude Opus through Claude Code subagents (subscription limit, no API cost).
@@ -9,13 +7,13 @@ The result goes into `meme_annotations` through the import endpoint (#369). A pr
 |---|---|
 | Meme channel | `344854522704822282`, guild `341531063920754700` |
 | Run dir | `src/DiscordEventService/Data/meme-benchmark/opus-run/` (gitignored), below: `<run dir>` |
-| State file | `<run dir>/state.json`. Do not edit it by hand. |
-| Writer key | `model_id = claude-code/claude-opus-5.5`, `prompt_version = v4`, no `reasoning_effort` |
+| State file | `<run dir>/state.json`. Do not edit it by hand. It exists only in the main checkout, never in a worktree; `export` stops when it is missing. |
+| Writer key | `model_id = claude-code/claude-opus-5.6`, `prompt_version = v4`, no `reasoning_effort`. The 5,061 memes until 2026-10-25 have `claude-code/claude-opus-5.5`; search reads every writer. The key is the model that annotates: a newer Opus needs a new key here, in `validate_batch.py`, `opus-annotation-prompt.md`, `ANNOTATOR-TASK.md` and `.claude/skills/meme-catchup/SKILL.md`. |
 | Agent prompt | `tools/meme-eval/opus-annotation-prompt.md` |
 | Annotator task | `tools/meme-eval/ANNOTATOR-TASK.md` |
 | Scripts | `tools/meme-eval/opus_run.py`, `tools/meme-eval/validate_batch.py`, `tools/meme-eval/import_run.sh`, `tools/meme-eval/corpus_copy.sh` |
 
-Prod database: SELECT only. `opus_run.py export` runs one SELECT in a read-only session. Connection details are not in the repo.
+Prod database: SELECT only. `opus_run.py export` runs one SELECT through `ssh orion` as the read-only role `wojtus_agent`, without a password.
 
 ## Batch statuses
 
@@ -29,9 +27,8 @@ python3 tools/meme-eval/opus_run.py status --run-dir <run dir>
 ## 1. Export
 
 ```
-export PGPASSWORD=<prod db password>          # or: --pg-password-file <file>
 python3 tools/meme-eval/opus_run.py export --run-dir <run dir> --channel 344854522704822282 \
-  --env-file .env --source prod --pg-host <prod db host> --pg-port <prod db port> --batches 5
+  --env-file .env --source prod --batches 5
 ```
 
 - `--env-file` is the `.env` with `Discord__Token`. The script calls `attachments/refresh-urls` right before each download (a signed CDN URL lives about 24 hours). The call needs no guild membership.
@@ -96,7 +93,7 @@ Before the first import, prod needs `MemeIndex__ImportSecret`, `MemeIndex__Chann
 ```
 export MEME_IMPORT_SECRET=<import secret>
 export MEME_OPS_KEY=<Auth__OpsApiKey>   # prod only: the import endpoint is behind the Admin gate (#339)
-export MEME_IMPORT_URL=https://<prod host>
+export MEME_IMPORT_URL=https://wojtus.app
 tools/meme-eval/import_run.sh <run dir> batch-0001      # the first batch alone, then the check below
 tools/meme-eval/import_run.sh <run dir>                 # every other 'validated' batch
 ```
@@ -139,6 +136,8 @@ Measured on 2026-10-05, 249 queries, top-1 / recall@5 / MRR:
 Numbers from this query set dated before 2026-10-05 are about 7 points lower and wrong: `eval-inputs-20261002/blindq0.json` had the ids of three memes out of step with `qimg0.json`, so 18 queries pointed at the wrong meme. The file in the run data is corrected (`blindq0.json.orig` is the old one). Before a new measurement, check that `blindq*.json` and `qimg*.json` list the same ids in the same order. Paired comparisons from the old runs hold: the 18 queries missed in every variant.
 
 ### On the real corpus
+
+**Does not work since prod moved to orion:** `corpus_copy.sh` connects over TCP, and Postgres on orion publishes no port. Before the next measurement, move its `prod()` to `ssh orion docker exec -i wojtus-postgres … -U wojtus_agent`, as in `opus_run.py`.
 
 The 100-meme corpus is too easy: the target competes with 99 memes. For a ranking question, measure against the whole corpus in a local copy. Do not run the eval on prod: it creates a temporary view and sends several thousand ranking queries.
 

@@ -8,7 +8,7 @@ The output file is the body of `POST /api/ops/meme-annotations/import` (#369). N
 | Field | Value | Why |
 |---|---|---|
 | `prompt_version` | `v4` | `OpenRouterClient.PromptVersion`. The import accepts only `OpenRouterClient.KnownPromptVersions` = `["v4"]`. |
-| `model_id` | `claude-code/claude-opus-5.5` | Free text on the server (non-empty, no leading or trailing whitespace). The `claude-code/` prefix separates the subscription harness from an API writer `anthropic/claude-opus-5.5`. |
+| `model_id` | `claude-code/claude-opus-5.6` | Free text on the server (non-empty, no leading or trailing whitespace). The `claude-code/` prefix separates the subscription harness from an API writer `anthropic/claude-opus-5.5`. |
 | `reasoning_effort` | not sent (stored as NULL) | Free text, optional, not part of the key. A subagent has no effort pin, so any value would be false provenance. |
 | `indexed_at_utc` | not sent | The import uses the import time. |
 
@@ -101,7 +101,7 @@ The file is a JSON array. One element per image. Each element has exactly these 
 [
   {
     "attachment_discord_id": "345306307093463041",
-    "model_id": "claude-code/claude-opus-5.5",
+    "model_id": "claude-code/claude-opus-5.6",
     "prompt_version": "v4",
     "metadata": {
       "description_pl": "…",
