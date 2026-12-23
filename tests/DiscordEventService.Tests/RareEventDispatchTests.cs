@@ -109,7 +109,7 @@ public sealed class RareEventDispatchTests : IAsyncLifetime
 
         await _gateway.SendAsync("AUTO_MODERATION_RULE_DELETE", Rule("spam 2"));
         await _gateway.StoredAsync(db => db.AutoModRules.Where(r => r.IsDeleted));
-        await _gateway.StoredAsync(db => db.AutoModRuleEvents.Where(r => r.EventType == AutoModRuleEventType.Deleted));
+        await _gateway.StoredAsync(db => db.AutoModRuleEvents.Where(r => r.EventType == AutoModRuleEventType.Deleted && r.RawEventJson != null));
         await _gateway.StoredAsync(db => db.AutoModEvents.Where(r => r.EventType == AutoModEventType.RuleDeleted));
         Assert.Equal(3, await _gateway.NewContext().RawEventLogs.CountAsync(r => r.EventType.StartsWith("AutoMod")));
     }
@@ -167,7 +167,7 @@ public sealed class RareEventDispatchTests : IAsyncLifetime
         await _gateway.SendAsync("GUILD_BAN_ADD", ban);
         await _gateway.StoredAsync(db => db.BanEvents.Where(b => b.EventType == BanEventType.Added && b.UserDiscordId == MemberId));
         await _gateway.StoredAsync(db => db.Bans.Where(b => b.IsActive && b.User.DiscordId == MemberId));
-        await _gateway.StoredAsync(db => db.MemberEvents.Where(m => m.EventType == MemberEventType.Banned && m.UserDiscordId == MemberId));
+        await _gateway.StoredAsync(db => db.MemberEvents.Where(m => m.EventType == MemberEventType.Banned && m.UserDiscordId == MemberId && m.RawEventJson != null));
 
         await _gateway.SendAsync("GUILD_BAN_REMOVE", ban);
         await _gateway.StoredAsync(db => db.BanEvents.Where(b => b.EventType == BanEventType.Removed && b.UserDiscordId == MemberId));
@@ -183,7 +183,7 @@ public sealed class RareEventDispatchTests : IAsyncLifetime
 
         var row = await _gateway.StoredAsync(db => db.PinEvents);
         Assert.Equal((TextChannelId, (DateTime?)new DateTime(2026, 12, 23, 10, 0, 0, DateTimeKind.Utc)), (row.ChannelDiscordId, row.LastPinTimestampUtc));
-        await _gateway.StoredAsync(db => db.ChannelEvents.Where(c => c.EventType == ChannelEventType.PinsUpdated && c.ChannelDiscordId == TextChannelId));
+        await _gateway.StoredAsync(db => db.ChannelEvents.Where(c => c.EventType == ChannelEventType.PinsUpdated && c.ChannelDiscordId == TextChannelId && c.RawEventJson != null));
         Assert.Equal(1, await _gateway.NewContext().RawEventLogs.CountAsync(r => r.EventType.StartsWith("ChannelPins")));
     }
 
