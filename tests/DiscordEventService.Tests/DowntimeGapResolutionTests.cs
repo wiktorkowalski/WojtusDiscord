@@ -86,6 +86,60 @@ public sealed class DowntimeGapResolutionTests(PostgresFixture fixture)
         Assert.Null(await NewTracker().ResolveGapStartAsync(DateTime.UtcNow));
     }
 
+    [Fact]
+    public async Task ResolveGapStartAsync_ReachesBackOverRestartsThatNeverConnected()
+    {
+        // One Discord outage, two processes that never connected: the backfill must cover all of it,
+        // not only the row of the last process.
+        var boot = DateTime.UtcNow;
+        var lastConnected = boot.AddMinutes(-25);
+        await AddHeartbeatAsync(lastConnected);
+        await AddClosedIntervalAsync(startedAt: lastConnected, endedAt: boot.AddMinutes(-12));
+        await AddClosedIntervalAsync(startedAt: boot.AddMinutes(-12), endedAt: boot.AddMilliseconds(40));
+
+        var resolved = await NewTracker().ResolveGapStartAsync(boot);
+
+        Assert.Equal(lastConnected, resolved!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public async Task ResolveGapStartAsync_KeepsTheStartOfAGapThatOpenedAfterBoot()
+    {
+        var boot = DateTime.UtcNow.AddHours(-3);
+        var droppedAt = boot.AddHours(2);
+        await AddHeartbeatAsync(boot.AddSeconds(-5));
+        await AddClosedIntervalAsync(startedAt: droppedAt, endedAt: droppedAt.AddMinutes(1));
+
+        var resolved = await NewTracker().ResolveGapStartAsync(boot);
+
+        Assert.Equal(droppedAt, resolved!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public async Task ResolveDeadGatewayStartAsync_ReturnsTheLastConnectedHeartbeat()
+    {
+        var now = DateTime.UtcNow;
+        await AddHeartbeatAsync(now.AddHours(-10));
+        await AddHeartbeatAsync(now.AddSeconds(-5), isConnected: false);
+        await AddClosedIntervalAsync(startedAt: now.AddDays(-2), endedAt: now.AddDays(-2).AddMinutes(1));
+
+        var start = await NewTracker().ResolveDeadGatewayStartAsync();
+
+        Assert.Equal(now.AddHours(-10), start!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public async Task ResolveDeadGatewayStartAsync_DoesNotOverlapThePreviousRow()
+    {
+        var now = DateTime.UtcNow;
+        await AddHeartbeatAsync(now.AddMinutes(-25));
+        await AddClosedIntervalAsync(startedAt: now.AddMinutes(-25), endedAt: now.AddMinutes(-12));
+
+        var start = await NewTracker().ResolveDeadGatewayStartAsync();
+
+        Assert.Equal(now.AddMinutes(-12), start!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
     private async Task AddClosedIntervalAsync(DateTime startedAt, DateTime endedAt)
     {
         _db.BotDowntimeIntervals.Add(new BotDowntimeIntervalEntity
@@ -98,11 +152,11 @@ public sealed class DowntimeGapResolutionTests(PostgresFixture fixture)
         await _db.SaveChangesAsync();
     }
 
-    private async Task AddHeartbeatAsync(DateTime atUtc)
+    private async Task AddHeartbeatAsync(DateTime atUtc, bool isConnected = true)
     {
         // IsGatewayConnected must be true: GetLastAliveAtUtcAsync excludes anything else, so
         // an in-process gateway drop does not read as "alive".
-        _db.BotHeartbeats.Add(new BotHeartbeatEntity { LastHeartbeatUtc = atUtc, IsGatewayConnected = true });
+        _db.BotHeartbeats.Add(new BotHeartbeatEntity { LastHeartbeatUtc = atUtc, IsGatewayConnected = isConnected });
         await _db.SaveChangesAsync();
     }
 

@@ -1,3 +1,4 @@
+using System.Net;
 using DiscordEventService.Data.Entities.Core;
 using DSharpPlus;
 using DSharpPlus.Exceptions;
@@ -7,6 +8,7 @@ namespace DiscordEventService.Services;
 internal sealed class DiscordHostedService(
     DiscordClient client,
     IServiceScopeFactory scopeFactory,
+    GatewayWatchdog watchdog,
     ILogger<DiscordHostedService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -33,8 +35,11 @@ internal sealed class DiscordHostedService(
             await client.ConnectAsync();
             logger.LogInformation("Connected to Discord as {Username}", client.CurrentUser?.Username ?? "Unknown");
         }
-        catch (UnauthorizedException ex)
+        // DSharpPlus throws this for a 403 too, and a 403 can be a passing block at the edge of Discord.
+        // Only a 401 is a rejected token.
+        catch (UnauthorizedException ex) when (ex.Response.ResponseCode == HttpStatusCode.Unauthorized)
         {
+            watchdog.Disarm();
             logger.LogCritical(ex, "Invalid Discord bot token - check Discord:Token configuration. Service will continue without Discord connection.");
         }
         catch (Exception ex)
@@ -54,7 +59,8 @@ internal sealed class DiscordHostedService(
             await tracker.OpenDowntimeAsync(
                 isDeploy ? BotDowntimeType.Deploy : BotDowntimeType.GracefulShutdown,
                 BotDowntimeDetectionMethod.GracefulStop,
-                isDeploy && !string.IsNullOrEmpty(deployVersion) ? $"deploy: {deployVersion}" : null);
+                isDeploy && !string.IsNullOrEmpty(deployVersion) ? $"deploy: {deployVersion}" : null,
+                startedAtUtc: IsGatewayConnected() ? null : await tracker.ResolveDeadGatewayStartAsync());
         }
         catch (Exception ex)
         {
@@ -74,6 +80,20 @@ internal sealed class DiscordHostedService(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Error during Discord disconnect");
+        }
+    }
+
+    private bool IsGatewayConnected()
+    {
+        try
+        {
+            return client.AllShardsConnected;
+        }
+        catch (Exception ex)
+        {
+            // DSharpPlus throws here when the client never connected.
+            logger.LogDebug(ex, "AllShardsConnected lookup failed at stop; treating the gateway as disconnected");
+            return false;
         }
     }
 }
