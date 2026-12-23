@@ -38,7 +38,7 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
         await pipeline.ExecuteAsync(e, "MessageCreated", nameof(MessageEventHandler),
             e.Guild.Id, e.Channel.Id, e.Author.Id, async ctx =>
             {
-                // Before the first await: DSharpPlus changes this object in place when a MESSAGE_UPDATE arrives.
+                // Before the database work below: DSharpPlus changes this object in place when a MESSAGE_UPDATE arrives.
                 var row = MessageRow.Build(e.Message);
 
                 // Resolve FKs via upsert-if-missing: a FirstOrDefault path would silently write a NULL
@@ -68,7 +68,7 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
                         () => row);
 
                     var messageId = messageEntity!.Id;
-                    ctx.Db.MessageEvents.Add(BuildMessageCreatedEvent(e, ctx, row.AttachmentsJson, row.EmbedsJson));
+                    ctx.Db.MessageEvents.Add(BuildMessageCreatedEvent(e, ctx, row));
                     await ctx.Db.SaveChangesAsync();
 
                     await SaveMentionsAsync(ctx.Db, messageId, CollectMentions(messageId, e.Message));
@@ -333,20 +333,20 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
         : "empty";
 
     private static MessageEventEntity BuildMessageCreatedEvent(
-        MessageCreatedEventArgs e, EventContext ctx, string? attachmentsJson, string? embedsJson) => new MessageEventEntity
+        MessageCreatedEventArgs e, EventContext ctx, MessageEntity row) => new MessageEventEntity
         {
             MessageDiscordId = e.Message.Id,
             ChannelDiscordId = e.Channel.Id,
             AuthorDiscordId = e.Author.Id,
             GuildDiscordId = e.Guild.Id,
             EventType = MessageEventType.Created,
-            Content = NormalizeContent(e.Message.Content),
-            HasAttachments = e.Message.Attachments.Count > 0,
-            HasEmbeds = e.Message.Embeds.Count > 0,
-            ReplyToMessageDiscordId = MessageRow.ReplyTo(e.Message),
-            AttachmentsJson = attachmentsJson,
-            EmbedsJson = embedsJson,
-            EventTimestampUtc = e.Message.Timestamp.UtcDateTime,
+            Content = row.Content,
+            HasAttachments = row.HasAttachments,
+            HasEmbeds = row.HasEmbeds,
+            ReplyToMessageDiscordId = row.ReplyToDiscordId,
+            AttachmentsJson = row.AttachmentsJson,
+            EmbedsJson = row.EmbedsJson,
+            EventTimestampUtc = row.CreatedAtUtc,
             ReceivedAtUtc = ctx.ReceivedAtUtc,
             RawEventJson = ctx.RawJson,
         };
