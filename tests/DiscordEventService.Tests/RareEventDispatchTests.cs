@@ -212,11 +212,33 @@ public sealed class RareEventDispatchTests : IAsyncLifetime
         await _gateway.StoredAsync(db => db.GuildEvents.Where(g => g.EventType == GuildEventType.Unavailable && g.GuildDiscordId == GuildId));
         Assert.Null((await _gateway.StoredAsync(db => db.Guilds)).LeftAtUtc);
 
-        await _gateway.SendAsync("GUILD_CREATE", """
-            {"id":"1","name":"Serwer","owner_id":"11","member_count":0,"presences":[],"voice_states":[],"threads":[],"stage_instances":[],
-             "guild_scheduled_events":[],"channels":[],"roles":[],"emojis":[],"stickers":[],"members":[]}
-            """);
-        await _gateway.StoredAsync(db => db.GuildEvents.Where(g => g.EventType == GuildEventType.Available));
+        await _gateway.SendAsync("GUILD_CREATE", BackAgain);
+        var end = await _gateway.StoredAsync(db => db.GuildEvents.Where(g => g.EventType == GuildEventType.Available));
+
+        // The end is the arrival of the event, so it is not later than the sync of the guild.
+        var sync = await _gateway.StoredAsync(db => db.RawEventLogs.Where(r => r.EventType == "GuildCreated" && r.ReceivedAtUtc >= end.ReceivedAtUtc));
+        Assert.True(end.EventTimestampUtc <= sync.ReceivedAtUtc);
+        AssertJson("""{"guildId":1}""", end.RawEventJson);
+    }
+
+    [Fact]
+    public async Task GuildOutage_ThatEndedWithLeaving_IsNoRecoveryOnTheNextConnection()
+    {
+        await using (var db = _gateway.NewContext())
+        {
+            db.GuildEvents.AddRange(
+                new GuildEventEntity { GuildDiscordId = GuildId, EventType = GuildEventType.Unavailable, EventTimestampUtc = DateTime.UtcNow.AddMinutes(-2) },
+                new GuildEventEntity { GuildDiscordId = GuildId, EventType = GuildEventType.Left, EventTimestampUtc = DateTime.UtcNow.AddMinutes(-1) });
+            await db.SaveChangesAsync();
+        }
+
+        var start = DateTime.UtcNow;
+        await _gateway.SendAsync("GUILD_CREATE", BackAgain);
+
+        // The raw row of the sync comes after the check for an open outage.
+        await _gateway.StoredAsync(db => db.RawEventLogs.Where(r => r.EventType == "GuildCreated" && r.ReceivedAtUtc >= start));
+        await using var verify = _gateway.NewContext();
+        Assert.False(await verify.GuildEvents.AnyAsync(g => g.EventType == GuildEventType.Available));
     }
 
     [Fact]
@@ -227,6 +249,11 @@ public sealed class RareEventDispatchTests : IAsyncLifetime
         await _gateway.StoredAsync(db => db.GuildEvents.Where(g => g.EventType == GuildEventType.Left && g.GuildDiscordId == GuildId));
         Assert.NotNull((await _gateway.StoredAsync(db => db.Guilds)).LeftAtUtc);
     }
+
+    private const string BackAgain = """
+        {"id":"1","name":"Serwer","owner_id":"11","member_count":0,"presences":[],"voice_states":[],"threads":[],"stage_instances":[],
+         "guild_scheduled_events":[],"channels":[],"roles":[],"emojis":[],"stickers":[],"members":[]}
+        """;
 
     private static string Stage(string topic) => $$"""
         {"id":"61","guild_id":"{{GuildId}}","channel_id":"{{StageChannelId}}","topic":"{{topic}}","privacy_level":2,"discoverable_disabled":true}
