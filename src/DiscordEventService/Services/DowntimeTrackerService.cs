@@ -11,7 +11,8 @@ internal sealed class DowntimeTrackerService(DiscordDbContext db, ILogger<Downti
         BotDowntimeType type,
         BotDowntimeDetectionMethod method,
         string? notes,
-        DateTime? lastEventBeforeUtc = null)
+        DateTime? lastEventBeforeUtc = null,
+        DateTime? startedAtUtc = null)
     {
         var existingOpen = await db.BotDowntimeIntervals
             .Where(x => x.EndedAtUtc == null)
@@ -28,7 +29,7 @@ internal sealed class DowntimeTrackerService(DiscordDbContext db, ILogger<Downti
 
         var row = new BotDowntimeIntervalEntity
         {
-            StartedAtUtc = DateTime.UtcNow,
+            StartedAtUtc = startedAtUtc ?? DateTime.UtcNow,
             EndedAtUtc = null,
             Type = type,
             DetectionMethod = method,
@@ -39,8 +40,8 @@ internal sealed class DowntimeTrackerService(DiscordDbContext db, ILogger<Downti
         await db.SaveChangesAsync();
         BotMetrics.DowntimeIntervalWritten(type.ToString());
         logger.LogInformation(
-            "Opened downtime row {DowntimeId} with type {DowntimeType} via {DetectionMethod}",
-            row.Id, type, method);
+            "Opened downtime row {DowntimeId} with type {DowntimeType} via {DetectionMethod}, started at {StartedAtUtc:O}",
+            row.Id, type, method, row.StartedAtUtc);
         return new OpenDowntimeResult(row.Id, type, Created: true);
     }
 
@@ -147,6 +148,22 @@ internal sealed class DowntimeTrackerService(DiscordDbContext db, ILogger<Downti
         return new LastAliveResult(MaxNullable(lastHeartbeat, maxReceivedAt), lastHeartbeat, maxReceivedAt);
     }
 
+    // Start of the outage when the process stops with a dead gateway: the last connected signal, not
+    // the moment of the stop, or hours offline are recorded as the seconds of the restart. Not before
+    // the end of the newest closed row, so a process that never connected does not overlap the row
+    // of the restart before it. Null = no prior signal.
+    public async Task<DateTime?> ResolveDeadGatewayStartAsync()
+    {
+        var lastAlive = (await GetLastAliveAtUtcAsync()).LastAliveUtc;
+        if (lastAlive is null)
+            return null;
+
+        var newestClosedEnd = await db.BotDowntimeIntervals
+            .Where(x => x.EndedAtUtc != null)
+            .MaxAsync(x => x.EndedAtUtc);
+        return newestClosedEnd > lastAlive ? newestClosedEnd : lastAlive;
+    }
+
     // Where the current gap starts, for sizing a reconnect backfill. Null = no prior signal
     // at all (first run ever). bootStartedAtUtc is BootClock.StartedAtUtc in production.
     public async Task<DateTime?> ResolveGapStartAsync(DateTime bootStartedAtUtc)
@@ -168,13 +185,20 @@ internal sealed class DowntimeTrackerService(DiscordDbContext db, ILogger<Downti
             .Select(x => (DateTime?)x.StartedAtUtc)
             .FirstOrDefaultAsync();
 
-        if (mostRecentGapStart is not null)
+        // A gap that opened in this process: the pre-boot signals do not describe it.
+        if (mostRecentGapStart >= bootStartedAtUtc)
             return mostRecentGapStart;
 
-        // No row for this boot: fall back to the last signal from before this process
-        // started. The bound is what makes the fallback safe to reach at all. Since #400 the
-        // boot leaves a row whenever a prior signal exists, so this runs only if that write failed.
+        // The last signal from before this process started. The bound is what makes it safe to read.
         var lastAlive = (await GetLastAliveAtUtcAsync(beforeUtc: bootStartedAtUtc)).LastAliveUtc;
+
+        // The earlier one wins. Processes that never connected each leave their own row, so after
+        // several restarts in one Discord outage the last row covers only the last of them.
+        if (mostRecentGapStart is not null)
+            return lastAlive < mostRecentGapStart ? lastAlive : mostRecentGapStart;
+
+        // No row for this boot. Since #400 the boot leaves a row whenever a prior signal exists,
+        // so this runs only if that write failed.
 
         // Null means first run ever, and the caller already logs that — saying it twice is noise.
         if (lastAlive is not null)
