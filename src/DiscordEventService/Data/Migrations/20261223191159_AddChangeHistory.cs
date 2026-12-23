@@ -62,7 +62,8 @@ public partial class AddChangeHistory : Migration
 
         // The avatar history is open to the query role like user_name_history. An audit log entry now holds the
         // channel it is about in its options (a deleted or pinned message, a moved member), so it follows that
-        // channel's visibility, as message_events and pin_events do. Action 192 (a voice channel status was set)
+        // channel's visibility, as message_events and pin_events do. Action 73 (bulk
+        // delete) holds its channel as the target. Action 192 (a voice channel status was set)
         // also holds the text a member wrote, so it is visible only when it names a known visible channel.
         migrationBuilder.Sql("""
             DO $do$
@@ -75,6 +76,8 @@ public partial class AddChangeHistory : Migration
                     CREATE POLICY query_sandbox_visible ON audit_log_events FOR SELECT TO wojtus_query
                         USING ((options_json->>'channel_id' IS NULL
                                 OR (options_json->>'channel_id')::bigint NOT IN (SELECT unnest(public.query_sandbox_hidden_channel_ids())))
+                               AND (action_type <> 73
+                                OR target_discord_id NOT IN (SELECT unnest(public.query_sandbox_hidden_channel_ids())))
                                AND (action_type <> 192
                                 OR COALESCE((options_json->>'channel_id')::bigint, target_discord_id) IN (SELECT discord_id FROM public.channels
                                     WHERE discord_id NOT IN (SELECT unnest(public.query_sandbox_hidden_channel_ids())))));

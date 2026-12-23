@@ -47,6 +47,34 @@ internal sealed class RoleEventHandler(EventPipeline pipeline) :
 
     public async Task HandleEventAsync(DiscordClient sender, GuildRoleUpdatedEventArgs e)
     {
+        // Before the pipeline and its database work: DSharpPlus changes the cached role in place on the next update.
+        var roleEvent = new RoleEventEntity
+        {
+            RoleDiscordId = e.RoleAfter.Id,
+            GuildDiscordId = e.Guild.Id,
+            EventType = RoleEventType.Updated,
+            ChangesJson = ChangeSet.OfRole(e.RoleBefore, e.RoleAfter).ToJson(),
+        };
+
+        if (e.RoleBefore.Name != e.RoleAfter.Name)
+        {
+            roleEvent.NameBefore = e.RoleBefore.Name;
+            roleEvent.NameAfter = e.RoleAfter.Name;
+        }
+
+        if (e.RoleBefore.Colors.PrimaryColor.Value != e.RoleAfter.Colors.PrimaryColor.Value)
+        {
+            roleEvent.ColorBefore = e.RoleBefore.Colors.PrimaryColor.Value;
+            roleEvent.ColorAfter = e.RoleAfter.Colors.PrimaryColor.Value;
+        }
+
+        var (permissionsBefore, permissionsAfter) = (e.RoleBefore.PermissionBits(), e.RoleAfter.PermissionBits());
+        if (permissionsBefore != permissionsAfter)
+        {
+            roleEvent.PermissionsBefore = permissionsBefore;
+            roleEvent.PermissionsAfter = permissionsAfter;
+        }
+
         await pipeline.ExecuteAsync(e, "GuildRoleUpdated", nameof(RoleEventHandler),
             e.Guild.Id, null, null, async ctx =>
             {
@@ -55,35 +83,7 @@ internal sealed class RoleEventHandler(EventPipeline pipeline) :
                 var fks = await ctx.Services.GetRequiredService<FkResolver>()
                     .ResolveAsync(ctx, e.Guild, $"GuildRoleUpdated RoleId={e.RoleAfter.Id}");
 
-                var roleEvent = new RoleEventEntity
-                {
-                    RoleDiscordId = e.RoleAfter.Id,
-                    GuildDiscordId = e.Guild.Id,
-                    EventType = RoleEventType.Updated,
-                    ChangesJson = ChangeSet.OfRole(e.RoleBefore, e.RoleAfter).ToJson(),
-                    EventTimestampUtc = ctx.ReceivedAtUtc,
-                    ReceivedAtUtc = ctx.ReceivedAtUtc,
-                    RawEventJson = ctx.RawJson
-                };
-
-                if (e.RoleBefore.Name != e.RoleAfter.Name)
-                {
-                    roleEvent.NameBefore = e.RoleBefore.Name;
-                    roleEvent.NameAfter = e.RoleAfter.Name;
-                }
-
-                if (e.RoleBefore.Colors.PrimaryColor.Value != e.RoleAfter.Colors.PrimaryColor.Value)
-                {
-                    roleEvent.ColorBefore = e.RoleBefore.Colors.PrimaryColor.Value;
-                    roleEvent.ColorAfter = e.RoleAfter.Colors.PrimaryColor.Value;
-                }
-
-                var (permissionsBefore, permissionsAfter) = (e.RoleBefore.PermissionBits(), e.RoleAfter.PermissionBits());
-                if (permissionsBefore != permissionsAfter)
-                {
-                    roleEvent.PermissionsBefore = permissionsBefore;
-                    roleEvent.PermissionsAfter = permissionsAfter;
-                }
+                (roleEvent.EventTimestampUtc, roleEvent.ReceivedAtUtc, roleEvent.RawEventJson) = (ctx.ReceivedAtUtc, ctx.ReceivedAtUtc, ctx.RawJson);
 
                 // Role row + event row must commit together. ExecutionStrategy is required
                 // because EnableRetryOnFailure is configured on the DbContext.
