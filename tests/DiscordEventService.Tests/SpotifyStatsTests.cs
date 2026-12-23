@@ -55,6 +55,33 @@ public sealed class SpotifyStatsTests(PostgresFixture fixture) : IClassFixture<P
         Assert.Equal(1, dto.TopTracks[1].Plays);
     }
 
+    [Fact]
+    public async Task TopActivities_CountsAListeningSessionOnceNotPerSong()
+    {
+        await _db.Activities.ExecuteDeleteAsync();
+        var userId = await _db.Users.Select(u => u.Id).FirstAsync();
+        var start = new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc);
+        foreach (var (from, to) in new[] { (0, 3), (3, 7), (7, 9), (30, 33) })
+        {
+            _db.Activities.Add(new ActivityEntity
+            {
+                UserId = userId,
+                ActivityType = 2,
+                Name = "Spotify",
+                SpotifySongTitle = $"Song {from}",
+                IsActive = false,
+                FirstSeenAtUtc = start.AddMinutes(from),
+                LastSeenAtUtc = start.AddMinutes(to),
+                EndedAtUtc = start.AddMinutes(to)
+            });
+        }
+        await _db.SaveChangesAsync();
+
+        var top = (await new StatsController(_db).TopActivities(default)).Value!;
+
+        Assert.Equal(2, Assert.Single(top).Count);
+    }
+
     private async Task SeedAsync()
     {
         var guild = new GuildEntity { DiscordId = GuildSf, Name = "G" };

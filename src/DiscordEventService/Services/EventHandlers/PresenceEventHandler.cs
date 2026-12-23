@@ -1,6 +1,3 @@
-using System.Text.Json;
-using DiscordEventService.Data;
-using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
@@ -10,21 +7,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DiscordEventService.Services.EventHandlers;
 
-internal sealed class PresenceEventHandler(EventPipeline pipeline) :
+internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatusTracker statuses) :
     IEventHandler<PresenceUpdatedEventArgs>
 {
-    private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = false
-    };
-
     public async Task HandleEventAsync(DiscordClient sender, PresenceUpdatedEventArgs args)
     {
-        var guildId = args.PresenceAfter?.Guild?.Id ?? args.PresenceBefore?.Guild?.Id ?? 0;
+        // Before the first await: DSharpPlus changes the same presence object on the next event.
+        var change = PresenceChange.From(args, statuses);
 
-        await pipeline.ExecuteAsync(BuildRawEventDto(args, guildId), "PresenceUpdated", nameof(PresenceEventHandler),
-            guildId, null, args.User.Id, async ctx =>
+        await pipeline.ExecuteAsync(BuildRawEventDto(change), "PresenceUpdated", nameof(PresenceEventHandler),
+            change.GuildId, null, change.User.Id, async ctx =>
             {
                 // Presence row, the user upsert, and activity tracking are one logical event:
                 // wrap them in a single transaction so a mid-flight failure can't leave a presence
@@ -39,173 +31,93 @@ internal sealed class PresenceEventHandler(EventPipeline pipeline) :
                     ctx.Db.ChangeTracker.Clear();
                     await using var tx = await ctx.Db.Database.BeginTransactionAsync();
 
-                    ctx.Db.PresenceEvents.Add(BuildPresenceEvent(args, guildId, ctx));
+                    ctx.Db.PresenceEvents.Add(BuildPresenceEvent(change, ctx));
 
                     await ctx.Db.SaveChangesAsync();
 
                     // Track activities in ActivityEntity — upsert the user first so we never silently
                     // skip activity tracking for unknown users (87k presence events historically).
-                    var userService = ctx.Services.GetRequiredService<UserService>();
-                    var userResult = await userService.UpsertUserAsync(args.User);
-
-                    if (userResult.IsSuccess)
+                    var userId = await ResolveUserIdAsync(ctx, change.User);
+                    if (userId is not null)
                     {
-                        await UpdateActivityTrackingAsync(ctx.Db, userResult.Value, args.PresenceBefore?.Activities, args.PresenceAfter?.Activities, ctx.ReceivedAtUtc);
+                        // DSharpPlus drops the activities of a user it sees for the first time, so an
+                        // empty list there ends nothing, unless the user went offline.
+                        await ActivityTracker.ApplyAsync(
+                            ctx.Db, userId.Value, guildId: null, change.ActivitiesBefore, change.ActivitiesAfter,
+                            canEnd: change.ActivitiesBefore is not null || change.IsOffline, ctx.ReceivedAtUtc);
                         await ctx.Db.SaveChangesAsync();
                     }
                     else
                     {
-                        ctx.Logger.LogWarning("Skipping activity tracking: UpsertUserAsync did not produce a User row for {UserId}", args.User.Id);
+                        ctx.Logger.LogWarning("Skipping activity tracking: no User row for {UserId}", change.User.Id);
                     }
 
                     await tx.CommitAsync();
                 });
 
-                ctx.Logger.LogDebug("Recorded presence event for user {UserId}", args.User.Id);
+                ctx.Logger.LogDebug("Recorded presence event for user {UserId}", change.User.Id);
             });
     }
 
-    private static async Task UpdateActivityTrackingAsync(
-        DiscordDbContext dbContext,
-        Guid userGuid,
-        IReadOnlyList<DiscordActivity>? activitiesBefore,
-        IReadOnlyList<DiscordActivity>? activitiesAfter,
-        DateTime now)
+    // Discord promises only the id of a presence user. Without a name there is nothing to upsert.
+    private static async Task<Guid?> ResolveUserIdAsync(EventContext ctx, DiscordUser user)
     {
-        var endedActivities = activitiesBefore?.Where(b =>
-            !activitiesAfter?.Any(a => IsSameActivity(a, b)) ?? true) ?? [];
+        if (user.Username is null)
+            return await ctx.Db.Users.Where(u => u.DiscordId == user.Id).Select(u => (Guid?)u.Id).FirstOrDefaultAsync();
 
-        var startedActivities = activitiesAfter?.Where(a =>
-            !activitiesBefore?.Any(b => IsSameActivity(a, b)) ?? true) ?? [];
-
-        var continuingActivities = (activitiesAfter ?? [])
-            .Where(current => activitiesBefore?.Any(b => IsSameActivity(current, b)) == true);
-
-        await EndActivitiesAsync(dbContext, userGuid, endedActivities, now);
-        await StartActivitiesAsync(dbContext, userGuid, startedActivities, now);
-        await TouchContinuingActivitiesAsync(dbContext, userGuid, continuingActivities, now);
+        var result = await ctx.Services.GetRequiredService<UserService>().UpsertUserAsync(user);
+        return result.IsSuccess ? result.Value : null;
     }
 
-    private static async Task EndActivitiesAsync(
-        DiscordDbContext dbContext, Guid userGuid, IEnumerable<DiscordActivity> ended, DateTime now)
+    // A DTO rather than the raw event args: DSharpPlus internals don't serialize cleanly.
+    private static object BuildRawEventDto(PresenceChange change) => new
     {
-        foreach (var activity in ended)
-        {
-            var existingActivity = await dbContext.Activities
-                .Where(a => a.UserId == userGuid && a.IsActive && a.Name == activity.Name && a.ActivityType == (int)activity.ActivityType)
-                .FirstOrDefaultAsync();
-
-            if (existingActivity is not null)
-            {
-                existingActivity.IsActive = false;
-                existingActivity.EndedAtUtc = now;
-                existingActivity.LastSeenAtUtc = now;
-            }
-        }
-    }
-
-    private static async Task StartActivitiesAsync(
-        DiscordDbContext dbContext, Guid userGuid, IEnumerable<DiscordActivity> started, DateTime now)
-    {
-        foreach (var startedActivity in started)
-        {
-            var activity = new ActivityEntity
-            {
-                UserId = userGuid,
-                ActivityType = (int)startedActivity.ActivityType,
-                Name = startedActivity.Name,
-                StreamUrl = startedActivity.StreamUrl,
-                IsActive = true,
-                FirstSeenAtUtc = now,
-                LastSeenAtUtc = now
-            };
-
-            // For Spotify/Listening activities, try to get additional data
-            if (startedActivity is { ActivityType: DiscordActivityType.ListeningTo, Name: "Spotify" })
-            {
-                activity.SpotifySongTitle = startedActivity.Name;
-            }
-
-            await dbContext.Activities.AddAsync(activity);
-        }
-    }
-
-    private static async Task TouchContinuingActivitiesAsync(
-        DiscordDbContext dbContext, Guid userGuid, IEnumerable<DiscordActivity> continuing, DateTime now)
-    {
-        foreach (var current in continuing)
-        {
-            var existingActivity = await dbContext.Activities
-                .Where(a => a.UserId == userGuid && a.IsActive && a.Name == current.Name && a.ActivityType == (int)current.ActivityType)
-                .FirstOrDefaultAsync();
-
-            if (existingActivity is not null) existingActivity.LastSeenAtUtc = now;
-        }
-    }
-
-    // Serialize a DTO rather than the raw event args — DSharpPlus internals don't serialize
-    // cleanly, and the full presence payload is noisy. The pipeline serializes whatever we
-    // pass as the event object, so this DTO becomes the raw_event_logs row.
-    private static object BuildRawEventDto(PresenceUpdatedEventArgs args, ulong guildId) => new
-    {
-        UserId = args.User.Id,
-        GuildId = guildId,
-        Before = args.PresenceBefore is null ? null : new
-        {
-            Desktop = GetStatusValue(args.PresenceBefore.ClientStatus?.Desktop),
-            Mobile = GetStatusValue(args.PresenceBefore.ClientStatus?.Mobile),
-            Web = GetStatusValue(args.PresenceBefore.ClientStatus?.Web),
-            Activities = args.PresenceBefore.Activities?.Select(a => new { a.Name, Type = (int)a.ActivityType, a.StreamUrl })
-        },
-        After = args.PresenceAfter is null ? null : new
-        {
-            Desktop = GetStatusValue(args.PresenceAfter.ClientStatus?.Desktop),
-            Mobile = GetStatusValue(args.PresenceAfter.ClientStatus?.Mobile),
-            Web = GetStatusValue(args.PresenceAfter.ClientStatus?.Web),
-            Activities = args.PresenceAfter.Activities?.Select(a => new { a.Name, Type = (int)a.ActivityType, a.StreamUrl })
-        }
+        UserId = change.User.Id,
+        change.GuildId,
+        change.Status,
+        Before = new { change.Before.Desktop, change.Before.Mobile, change.Before.Web, Activities = change.ActivitiesBefore },
+        After = new { change.After.Desktop, change.After.Mobile, change.After.Web, Activities = change.ActivitiesAfter }
     };
 
-    private static PresenceEventEntity BuildPresenceEvent(
-        PresenceUpdatedEventArgs args, ulong guildId, EventContext ctx) => new PresenceEventEntity
-        {
-            UserDiscordId = args.User.Id,
-            GuildDiscordId = guildId,
-
-            DesktopStatusBefore = GetStatusValue(args.PresenceBefore?.ClientStatus?.Desktop),
-            MobileStatusBefore = GetStatusValue(args.PresenceBefore?.ClientStatus?.Mobile),
-            WebStatusBefore = GetStatusValue(args.PresenceBefore?.ClientStatus?.Web),
-
-            DesktopStatusAfter = GetStatusValue(args.PresenceAfter?.ClientStatus?.Desktop),
-            MobileStatusAfter = GetStatusValue(args.PresenceAfter?.ClientStatus?.Mobile),
-            WebStatusAfter = GetStatusValue(args.PresenceAfter?.ClientStatus?.Web),
-
-            ActivitiesBeforeJson = SerializeActivities(args.PresenceBefore?.Activities),
-            ActivitiesAfterJson = SerializeActivities(args.PresenceAfter?.Activities),
-
-            EventTimestampUtc = ctx.ReceivedAtUtc,
-            ReceivedAtUtc = ctx.ReceivedAtUtc,
-            RawEventJson = ctx.RawJson
-        };
-
-    private static bool IsSameActivity(DiscordActivity a, DiscordActivity b) =>
-        a.Name == b.Name && a.ActivityType == b.ActivityType;
-
-    private static int GetStatusValue(Optional<DiscordUserStatus>? status) =>
-        status is { HasValue: true } ? (int)status.Value.Value : (int)DiscordUserStatus.Offline;
-
-    private static string? SerializeActivities(IReadOnlyList<DiscordActivity>? activities)
+    private static PresenceEventEntity BuildPresenceEvent(PresenceChange change, EventContext ctx) => new PresenceEventEntity
     {
-        if (activities is null || activities.Count == 0)
-            return null;
+        UserDiscordId = change.User.Id,
+        GuildDiscordId = change.GuildId,
 
-        var activityData = activities.Select(a => new
+        DesktopStatusBefore = change.Before.Desktop,
+        MobileStatusBefore = change.Before.Mobile,
+        WebStatusBefore = change.Before.Web,
+
+        DesktopStatusAfter = change.After.Desktop,
+        MobileStatusAfter = change.After.Mobile,
+        WebStatusAfter = change.After.Web,
+
+        ActivitiesBeforeJson = ActivitySnapshot.Serialize(change.ActivitiesBefore ?? []),
+        ActivitiesAfterJson = ActivitySnapshot.Serialize(change.ActivitiesAfter),
+
+        EventTimestampUtc = ctx.ReceivedAtUtc,
+        ReceivedAtUtc = ctx.ReceivedAtUtc,
+        RawEventJson = ctx.RawJson
+    };
+
+    private sealed record PresenceChange(
+        DiscordUser User, ulong GuildId, int Status, DeviceStatuses Before, DeviceStatuses After,
+        List<ActivitySnapshot>? ActivitiesBefore, List<ActivitySnapshot> ActivitiesAfter)
+    {
+        public bool IsOffline => Status == (int)DiscordUserStatus.Offline;
+
+        public static PresenceChange From(PresenceUpdatedEventArgs args, PresenceStatusTracker statuses)
         {
-            Name = a.Name,
-            Type = (int)a.ActivityType,
-            StreamUrl = a.StreamUrl
-        }).ToList();
-
-        return JsonSerializer.Serialize(activityData, JsonOptions);
+            // User is null for a user that is not in the cache.
+            var user = args.User ?? args.UserAfter;
+            var (before, after) = statuses.Observe(user.Id, args.PresenceAfter);
+            return new PresenceChange(
+                user,
+                args.PresenceAfter?.Guild?.Id ?? args.PresenceBefore?.Guild?.Id ?? 0,
+                (int)(args.PresenceAfter?.Status ?? DiscordUserStatus.Offline),
+                before, after,
+                args.PresenceBefore is null ? null : ActivitySnapshot.FromAll(args.PresenceBefore.Activities),
+                ActivitySnapshot.FromAll(args.PresenceAfter?.Activities));
+        }
     }
 }
