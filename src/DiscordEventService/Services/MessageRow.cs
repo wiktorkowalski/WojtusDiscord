@@ -8,13 +8,18 @@ internal static class MessageRow
 {
     public static MessageEntity Build(DiscordMessage message, Guid guildId, Guid channelId, Guid authorId)
     {
+        var row = Build(message);
+        (row.GuildId, row.ChannelId, row.AuthorId) = (guildId, channelId, authorId);
+        return row;
+    }
+
+    // Without the foreign keys, for a caller that must read the message before it resolves them.
+    public static MessageEntity Build(DiscordMessage message)
+    {
         var details = MessageDetails.Of(message);
         return new MessageEntity
         {
             DiscordId = message.Id,
-            ChannelId = channelId,
-            GuildId = guildId,
-            AuthorId = authorId,
             Content = string.IsNullOrEmpty(message.Content) ? null : message.Content,
             ReplyToDiscordId = ReplyTo(message),
             HasAttachments = message.Attachments.Count > 0,
