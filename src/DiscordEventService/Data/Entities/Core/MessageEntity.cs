@@ -17,6 +17,13 @@ public class MessageEntity : ITimestamped
     public string? EmbedsJson { get; set; }
     public int Flags { get; set; }
 
+    // Discord's message type (0 text, 7 join, 19 reply, 46 poll result, ...). null on a row stored before
+    // 2026-12-23 that got no update since: there the type is unknown, and the three columns below too.
+    public int? Type { get; set; }
+    public string? StickersJson { get; set; }
+    public string? PollJson { get; set; }
+    public string? ForwardJson { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? EditedAtUtc { get; set; }
     public bool IsDeleted { get; set; }

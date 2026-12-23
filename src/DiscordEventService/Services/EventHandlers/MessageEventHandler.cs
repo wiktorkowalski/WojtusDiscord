@@ -67,7 +67,7 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
                     // change-tracker clear on a conflict can't drop a pending event Add.
                     var (messageEntity, _) = await ctx.Db.Messages.GetOrInsertAsync(
                         m => m.DiscordId == e.Message.Id,
-                        () => BuildMessage(e, guildId, channelId, authorId, attachmentsJson, embedsJson));
+                        () => MessageRow.Build(e.Message, guildId, channelId, authorId));
 
                     var messageId = messageEntity!.Id;
                     ctx.Db.MessageEvents.Add(BuildMessageCreatedEvent(e, ctx, attachmentsJson, embedsJson));
@@ -89,8 +89,8 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
             e.Guild.Id, e.Channel.Id, e.Author?.Id, ctx => ApplyUpdateAsync(
                 ctx,
                 new MessageUpdate(
-                    e.Message.Id, e.Channel.Id, e.Guild.Id, e.Author?.Id, e.Message.ReferencedMessage?.Id,
-                    StateOf(e.Message), e.Message.EditedTimestamp?.UtcDateTime),
+                    e.Message.Id, e.Channel.Id, e.Guild.Id, e.Author?.Id, MessageRow.ReplyTo(e.Message),
+                    StateOf(e.Message), e.Message.EditedTimestamp?.UtcDateTime, MessageDetails.Of(e.Message)),
                 e.MessageBefore is { } cached ? StateOf(cached) : null,
                 messageId => CollectMentions(messageId, e.Message)));
     }
@@ -105,6 +105,7 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
         // A MESSAGE_UPDATE without flags is stored as 0, as before #413.
         var flagsAfter = update.After.Flags ?? 0;
         var after = update.After with { Flags = flagsAfter };
+        var details = update.Details;
         var editedAt = update.EditedTimestampUtc ?? ctx.ReceivedAtUtc;
 
         var message = await ctx.Db.Messages.FirstOrDefaultAsync(m => m.DiscordId == update.MessageDiscordId);
@@ -136,6 +137,10 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
                     .SetProperty(m => m.AttachmentsJson, after.AttachmentsJson)
                     .SetProperty(m => m.EmbedsJson, after.EmbedsJson)
                     .SetProperty(m => m.Flags, flagsAfter)
+                    .SetProperty(m => m.Type, m => details.Type ?? m.Type)
+                    .SetProperty(m => m.StickersJson, m => details.StickersJson ?? m.StickersJson)
+                    .SetProperty(m => m.PollJson, m => details.PollJson ?? m.PollJson)
+                    .SetProperty(m => m.ForwardJson, m => details.ForwardJson ?? m.ForwardJson)
                     // Discord's edited_timestamp only, as backfill writes it: an unfurl or a refresh is no edit.
                     .SetProperty(m => m.EditedAtUtc, m => update.EditedTimestampUtc ?? m.EditedAtUtc));
 
@@ -329,24 +334,6 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
         : length > 0 ? "text"
         : "empty";
 
-    private static MessageEntity BuildMessage(
-        MessageCreatedEventArgs e, Guid guildId, Guid channelId, Guid authorId,
-        string? attachmentsJson, string? embedsJson) => new MessageEntity
-        {
-            DiscordId = e.Message.Id,
-            ChannelId = channelId,
-            GuildId = guildId,
-            AuthorId = authorId,
-            Content = NormalizeContent(e.Message.Content),
-            ReplyToDiscordId = e.Message.ReferencedMessage?.Id,
-            HasAttachments = e.Message.Attachments.Count > 0,
-            HasEmbeds = e.Message.Embeds.Count > 0,
-            AttachmentsJson = attachmentsJson,
-            EmbedsJson = embedsJson,
-            Flags = (int)(e.Message.Flags ?? 0),
-            CreatedAtUtc = e.Message.Timestamp.UtcDateTime,
-        };
-
     private static MessageEventEntity BuildMessageCreatedEvent(
         MessageCreatedEventArgs e, EventContext ctx, string? attachmentsJson, string? embedsJson) => new MessageEventEntity
         {
@@ -358,7 +345,7 @@ internal sealed class MessageEventHandler(EventPipeline pipeline) :
             Content = NormalizeContent(e.Message.Content),
             HasAttachments = e.Message.Attachments.Count > 0,
             HasEmbeds = e.Message.Embeds.Count > 0,
-            ReplyToMessageDiscordId = e.Message.ReferencedMessage?.Id,
+            ReplyToMessageDiscordId = MessageRow.ReplyTo(e.Message),
             AttachmentsJson = attachmentsJson,
             EmbedsJson = embedsJson,
             EventTimestampUtc = e.Message.Timestamp.UtcDateTime,
@@ -413,4 +400,5 @@ internal sealed record MessageUpdate(
     ulong? AuthorDiscordId,
     ulong? ReplyToMessageDiscordId,
     MessageState After,
-    DateTime? EditedTimestampUtc);
+    DateTime? EditedTimestampUtc,
+    MessageDetails Details);

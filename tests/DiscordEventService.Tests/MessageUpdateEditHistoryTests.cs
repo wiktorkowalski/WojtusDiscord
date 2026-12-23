@@ -193,7 +193,7 @@ public sealed class MessageUpdateEditHistoryTests(PostgresFixture fixture) : ICl
             .Build();
         var after = new MessageState(
             content, attachmentsJson ?? Attachments("ex=1&is=2&hm=3", 111), MessageJson.Embeds([embed]), flags);
-        return new MessageUpdate(MessageDiscordId, 2UL, 1UL, 3UL, null, after, editedTimestamp);
+        return new MessageUpdate(MessageDiscordId, 2UL, 1UL, 3UL, null, after, editedTimestamp, new MessageDetails(null, null, null, null));
     }
 
     // The 4-field shape MessageJson.Attachments writes, with a signed CDN URL.

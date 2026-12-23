@@ -16,6 +16,9 @@ internal sealed class MessageEntityConfiguration : IEntityTypeConfiguration<Mess
 
         builder.Property(m => m.AttachmentsJson).HasColumnType("jsonb");
         builder.Property(m => m.EmbedsJson).HasColumnType("jsonb");
+        builder.Property(m => m.StickersJson).HasColumnType("jsonb");
+        builder.Property(m => m.PollJson).HasColumnType("jsonb");
+        builder.Property(m => m.ForwardJson).HasColumnType("jsonb");
 
         // §P2.6 / #74: messages.guild_id/channel_id/author_id are NOT NULL FKs,
         // but we never hard-delete guilds/channels/users — they soft-delete with

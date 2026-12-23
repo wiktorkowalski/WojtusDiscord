@@ -41,8 +41,11 @@ internal sealed class GatewayHarness : IAsyncDisposable
     private readonly DiscordClient _client;
     private int _sequence;
 
+    private readonly string _connectionString;
+
     private GatewayHarness(string connectionString)
     {
+        _connectionString = connectionString;
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Discord:Token"] = new string('x', 60) })
             .Build();
@@ -126,6 +129,9 @@ internal sealed class GatewayHarness : IAsyncDisposable
             await Task.Delay(25);
         }
     }
+
+    public DiscordDbContext NewContext() => new(new DbContextOptionsBuilder<DiscordDbContext>()
+        .UseNpgsql(_connectionString).UseSnakeCaseNamingConvention().Options);
 
     // The client is not disposed: disposing one that never connected throws inside DSharpPlus.
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

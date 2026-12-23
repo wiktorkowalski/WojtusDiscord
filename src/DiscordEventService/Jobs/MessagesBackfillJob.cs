@@ -193,7 +193,7 @@ internal sealed class MessagesBackfillJob(
         var attachmentsJson = MessageJson.Attachments(message.Attachments);
         var embedsJson = MessageJson.Embeds(message.Embeds);
 
-        db.Messages.Add(BuildBackfilledMessage(message, channelEntity, guildEntity, authorEntity, attachmentsJson, embedsJson));
+        db.Messages.Add(MessageRow.Build(message, guildEntity.Id, channelEntity.Id, authorEntity.Id));
 
         // Symmetric provenance marker: every backfilled message gets a
         // message_events row with EventType=Backfilled. Mirrors
@@ -203,29 +203,6 @@ internal sealed class MessagesBackfillJob(
 
         return true;
     }
-
-    private static MessageEntity BuildBackfilledMessage(
-        DiscordMessage message,
-        ChannelEntity channelEntity,
-        GuildEntity guildEntity,
-        UserEntity authorEntity,
-        string? attachmentsJson,
-        string? embedsJson) => new MessageEntity
-        {
-            DiscordId = message.Id,
-            ChannelId = channelEntity.Id,
-            GuildId = guildEntity.Id,
-            AuthorId = authorEntity.Id,
-            Content = string.IsNullOrEmpty(message.Content) ? null : message.Content,
-            ReplyToDiscordId = message.ReferencedMessage?.Id,
-            HasAttachments = message.Attachments.Count > 0,
-            HasEmbeds = message.Embeds.Count > 0,
-            AttachmentsJson = attachmentsJson,
-            EmbedsJson = embedsJson,
-            Flags = (int)(message.Flags ?? 0),
-            CreatedAtUtc = message.Timestamp.UtcDateTime,
-            EditedAtUtc = message.EditedTimestamp?.UtcDateTime
-        };
 
     private static MessageEventEntity BuildBackfilledMessageEvent(
         DiscordMessage message,
@@ -242,7 +219,7 @@ internal sealed class MessagesBackfillJob(
             Content = string.IsNullOrEmpty(message.Content) ? null : message.Content,
             HasAttachments = message.Attachments.Count > 0,
             HasEmbeds = message.Embeds.Count > 0,
-            ReplyToMessageDiscordId = message.ReferencedMessage?.Id,
+            ReplyToMessageDiscordId = MessageRow.ReplyTo(message),
             AttachmentsJson = attachmentsJson,
             EmbedsJson = embedsJson,
             EventTimestampUtc = message.Timestamp.UtcDateTime,
