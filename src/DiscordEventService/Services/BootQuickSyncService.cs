@@ -228,6 +228,8 @@ internal sealed class BootQuickSyncService(
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Quick-sync: failed to snapshot presence for member {MemberId}, continuing", member.Id);
+                // The rejected rows must not fail the save of every later member too.
+                db.ChangeTracker.Clear();
             }
         }
 
@@ -246,19 +248,20 @@ internal sealed class BootQuickSyncService(
     {
         var presence = member.Presence;
         var (_, after) = presenceStatuses.Observe(member.Id, presence);
+        var isOffline = PresenceStatusTracker.IsOffline(presence);
         var before = default(DeviceStatuses);
-        if (after.IsOffline)
+        if (isOffline)
         {
             // Went offline while the bot was down. No event tells it, so without this row the member
             // stays online until the next time they come back.
             before = await LastStoredStatusesAsync(db, guild.Id, member.Id);
-            if (before.IsOffline) return null;
+            if (before == default) return null;
         }
 
         var userResult = await userService.UpsertUserAsync(member);
         if (!userResult.IsSuccess) return null;
 
-        var activities = after.IsOffline ? [] : ActivitySnapshot.FromAll(presence?.Activities);
+        var activities = isOffline ? [] : ActivitySnapshot.FromAll(presence?.Activities);
         db.PresenceEvents.Add(new PresenceEventEntity
         {
             UserDiscordId = member.Id,

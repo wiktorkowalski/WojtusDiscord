@@ -37,21 +37,19 @@ internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatu
 
                     // Track activities in ActivityEntity — upsert the user first so we never silently
                     // skip activity tracking for unknown users (87k presence events historically).
-                    var userService = ctx.Services.GetRequiredService<UserService>();
-                    var userResult = await userService.UpsertUserAsync(change.User);
-
-                    if (userResult.IsSuccess)
+                    var userId = await ResolveUserIdAsync(ctx, change.User);
+                    if (userId is not null)
                     {
                         // DSharpPlus drops the activities of a user it sees for the first time, so an
                         // empty list there ends nothing, unless the user went offline.
                         await ActivityTracker.ApplyAsync(
-                            ctx.Db, userResult.Value, guildId: null, change.ActivitiesBefore, change.ActivitiesAfter,
-                            canEnd: change.ActivitiesBefore is not null || change.After.IsOffline, ctx.ReceivedAtUtc);
+                            ctx.Db, userId.Value, guildId: null, change.ActivitiesBefore, change.ActivitiesAfter,
+                            canEnd: change.ActivitiesBefore is not null || change.IsOffline, ctx.ReceivedAtUtc);
                         await ctx.Db.SaveChangesAsync();
                     }
                     else
                     {
-                        ctx.Logger.LogWarning("Skipping activity tracking: UpsertUserAsync did not produce a User row for {UserId}", change.User.Id);
+                        ctx.Logger.LogWarning("Skipping activity tracking: no User row for {UserId}", change.User.Id);
                     }
 
                     await tx.CommitAsync();
@@ -59,6 +57,16 @@ internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatu
 
                 ctx.Logger.LogDebug("Recorded presence event for user {UserId}", change.User.Id);
             });
+    }
+
+    // Discord promises only the id of a presence user. Without a name there is nothing to upsert.
+    private static async Task<Guid?> ResolveUserIdAsync(EventContext ctx, DiscordUser user)
+    {
+        if (user.Username is null)
+            return await ctx.Db.Users.Where(u => u.DiscordId == user.Id).Select(u => (Guid?)u.Id).FirstOrDefaultAsync();
+
+        var result = await ctx.Services.GetRequiredService<UserService>().UpsertUserAsync(user);
+        return result.IsSuccess ? result.Value : null;
     }
 
     // A DTO rather than the raw event args: DSharpPlus internals don't serialize cleanly.
@@ -96,6 +104,8 @@ internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatu
         DiscordUser User, ulong GuildId, int Status, DeviceStatuses Before, DeviceStatuses After,
         List<ActivitySnapshot>? ActivitiesBefore, List<ActivitySnapshot> ActivitiesAfter)
     {
+        public bool IsOffline => Status == (int)DiscordUserStatus.Offline;
+
         public static PresenceChange From(PresenceUpdatedEventArgs args, PresenceStatusTracker statuses)
         {
             // User is null for a user that is not in the cache.

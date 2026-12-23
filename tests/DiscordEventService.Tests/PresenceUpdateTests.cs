@@ -127,6 +127,36 @@ public sealed class PresenceUpdateTests(PostgresFixture fixture) : IClassFixture
         Assert.True((await _db.Activities.SingleAsync(a => a.Name == "Factorio")).IsActive);
     }
 
+    // Discord promises only the id of the user, and an image can come without its application.
+    [Fact]
+    public async Task PresenceUpdated_StoresAPartialUserAndAnImageWithoutAnApplication()
+    {
+        const ulong Stranger = 170921674840080999;
+        const string PartialUser = """{"id":"170921674840080999"}""";
+        // DSharpPlus drops the activities of the first event of a user it does not know.
+        await SendAsUserAsync(PartialUser, "online", """{"desktop":"online"}""");
+        await SendAsUserAsync(PartialUser, "online", """{"desktop":"online"}""",
+            """{"name":"Gra","type":0,"assets":{"large_image":"1234"},"buttons":["A\u0000B"]}""");
+
+        var row = await _db.PresenceEvents.OrderByDescending(p => p.ReceivedAtUtc).FirstAsync();
+        var game = JsonDocument.Parse(row.ActivitiesAfterJson!).RootElement[0];
+
+        Assert.Equal(Stranger, row.UserDiscordId);
+        Assert.Equal("Gra", game.GetProperty("name").GetString());
+        Assert.Equal("AB", game.GetProperty("buttons")[0].GetString());
+        Assert.False(await _db.Activities.AnyAsync());
+    }
+
+    // A console player is online with no desktop, mobile or web client, and the game goes on.
+    [Fact]
+    public async Task PresenceUpdated_OnlineWithoutAKnownDevice_IsNotOffline()
+    {
+        await SendAsync("online", """{"embedded":"online"}""");
+        await SendAsync("online", """{"embedded":"online"}""", Factorio);
+
+        Assert.True((await _db.Activities.SingleAsync()).IsActive);
+    }
+
     private static DeviceStatuses After(PresenceEventEntity p) => new(p.DesktopStatusAfter, p.MobileStatusAfter, p.WebStatusAfter);
 
     private static DeviceStatuses Before(PresenceEventEntity p) => new(p.DesktopStatusBefore, p.MobileStatusBefore, p.WebStatusBefore);
@@ -134,10 +164,13 @@ public sealed class PresenceUpdateTests(PostgresFixture fixture) : IClassFixture
     private static string Song(string title, string artists) =>
         $$$"""{"name":"Spotify","type":2,"details":"{{{title}}}","state":"{{{artists}}}","assets":{"large_image":"spotify:ab67616d","large_text":"Album"},"timestamps":{"start":1766000000000,"end":1766000213000}}""";
 
-    private async Task SendAsync(string status, string clientStatus, params string[] activities)
+    private Task SendAsync(string status, string clientStatus, params string[] activities) =>
+        SendAsUserAsync($$"""{"id":"{{UserId}}","username":"vicio","discriminator":"0"}""", status, clientStatus, activities);
+
+    private async Task SendAsUserAsync(string user, string status, string clientStatus, params string[] activities)
     {
         var payload = JObject.Parse($$"""
-            {"user":{"id":"{{UserId}}","username":"vicio","discriminator":"0"},"status":"{{status}}",
+            {"user":{{user}},"status":"{{status}}",
              "client_status":{{clientStatus}},"activities":[{{string.Join(',', activities)}}]}
             """);
         await (Task)Dispatch.Invoke(_client, [payload, (JObject)payload["user"]!])!;

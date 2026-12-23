@@ -5,10 +5,7 @@ using DSharpPlus.Entities;
 namespace DiscordEventService.Services;
 
 // DiscordUserStatus per client; 0 = offline.
-internal readonly record struct DeviceStatuses(int Desktop, int Mobile, int Web)
-{
-    public bool IsOffline => this == default;
-}
+internal readonly record struct DeviceStatuses(int Desktop, int Mobile, int Web);
 
 // Discord leaves a closed client out of client_status. DSharpPlus merges each update into its cached
 // presence, so a missing client keeps its old status there, and the copy it hands out as
@@ -18,6 +15,10 @@ internal sealed class PresenceStatusTracker
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<ulong, DeviceStatuses> _last = [];
+
+    // Not the same as no device: somebody can be online on a console, which has no field here.
+    public static bool IsOffline(DiscordPresence? presence) =>
+        presence is null || presence.Status == DiscordUserStatus.Offline;
 
     public (DeviceStatuses Before, DeviceStatuses After) Observe(ulong userId, DiscordPresence? presence)
     {
@@ -43,11 +44,11 @@ internal sealed class PresenceStatusTracker
 
     private static DeviceStatuses Read(DiscordPresence? presence, DeviceStatuses last)
     {
-        if (presence is null || presence.Status == DiscordUserStatus.Offline)
+        if (IsOffline(presence))
             return default;
 
         // Null = already read, and nothing new came since.
-        return presence.ClientStatus is { } clients
+        return presence!.ClientStatus is { } clients
             ? new DeviceStatuses(Value(clients.Desktop), Value(clients.Mobile), Value(clients.Web))
             : last;
     }

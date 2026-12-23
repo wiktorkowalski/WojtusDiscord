@@ -100,18 +100,22 @@ internal sealed record ActivitySnapshot
             ApplicationId = FormatId(rich?.Application?.Id),
             StartedAtUtc = rich?.StartTimestamp?.UtcDateTime,
             EndsAtUtc = rich?.EndTimestamp?.UtcDateTime,
-            LargeImageUrl = Clean(rich?.LargeImage?.Url.ToString(), UrlText),
+            LargeImageUrl = Clean(ImageUrl(rich?.LargeImage), UrlText),
             LargeImageText = Clean(rich?.LargeImageText, ShortText),
-            SmallImageUrl = Clean(rich?.SmallImage?.Url.ToString(), UrlText),
+            SmallImageUrl = Clean(ImageUrl(rich?.SmallImage), UrlText),
             SmallImageText = Clean(rich?.SmallImageText, ShortText),
             PartyId = FormatId(rich?.PartyId),
             PartyCurrentSize = (int?)rich?.CurrentPartySize,
             PartyMaxSize = (int?)rich?.MaximumPartySize,
-            Buttons = rich?.Buttons,
+            Buttons = rich?.Buttons?.Select(b => Clean(b, ShortText) ?? string.Empty).ToList(),
             EmojiId = custom?.Emoji is { Id: not 0 } emoji ? FormatId(emoji.Id) : null,
             EmojiName = Clean(custom?.Emoji?.Name, ShortText)
         };
     }
+
+    // DSharpPlus builds the URL of an application asset from the application, and throws without one.
+    private static string? ImageUrl(DiscordAsset? asset) =>
+        asset is null or DiscordApplicationAsset { Application: null } ? null : asset.Url.ToString();
 
     // The text comes from any game or app. Postgres rejects a NUL character, and one bad field must
     // not lose the whole presence event.
