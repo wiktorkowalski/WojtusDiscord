@@ -108,6 +108,8 @@ internal sealed class SocketLifecycleHandler(
                 }
 
                 await EnqueueReconnectBackfillsAsync(e.Guilds.Keys, lastAlive.Value, now, gap);
+                foreach (var guildId in e.Guilds.Keys)
+                    await quickSyncService.SnapshotPresencesAsync(guildId);
             }
             catch (Exception ex)
             {

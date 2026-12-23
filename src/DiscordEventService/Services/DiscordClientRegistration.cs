@@ -71,6 +71,8 @@ internal static class DiscordClientRegistration
 
             services.AddSingleton(environment);
             services.AddSingleton<EventPipeline>();
+            // One instance for both containers: it holds the last known statuses.
+            services.AddSingleton(_ => rootSp.GetRequiredService<PresenceStatusTracker>());
             services.AddCoreServices();
             // #222: MessageEventHandler's live meme-index hook reads the configured
             // meme channels; root-container option bindings aren't visible here.

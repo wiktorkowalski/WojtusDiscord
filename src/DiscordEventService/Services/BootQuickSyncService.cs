@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DiscordEventService.Data;
 using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
@@ -11,16 +10,11 @@ namespace DiscordEventService.Services;
 internal sealed class BootQuickSyncService(
     IServiceScopeFactory scopeFactory,
     DiscordClient discordClient,
+    PresenceStatusTracker presenceStatuses,
     ILogger<BootQuickSyncService> logger)
 {
     // Per-channel recent-message fetch depth for the boot quick-sync.
     private const int RecentMessagesPerChannel = 50;
-
-    private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = false
-    };
 
     public async Task SyncAsync(ulong guildId)
     {
@@ -33,6 +27,17 @@ internal sealed class BootQuickSyncService(
         logger.LogInformation(
             "Boot quick-sync completed for guild {GuildId}: {MessageCount} messages, {PresenceSnapshotCount} presence snapshots, {NewActivityCount} new activities",
             guildId, messagesInserted, presenceSnapshots, activitiesInserted);
+    }
+
+    // For a gap that a backfill covers: the backfill brings the messages back, but not who is online.
+    public async Task SnapshotPresencesAsync(ulong guildId)
+    {
+        var guild = await discordClient.GetGuildAsync(guildId);
+        var (presenceSnapshots, activitiesInserted) = await SyncPresencesAsync(guild);
+
+        logger.LogInformation(
+            "Presence snapshot completed for guild {GuildId}: {PresenceSnapshotCount} presence snapshots, {NewActivityCount} new activities",
+            guildId, presenceSnapshots, activitiesInserted);
     }
 
     private async Task<int> SyncRecentMessagesAsync(DiscordGuild guild)
@@ -229,9 +234,9 @@ internal sealed class BootQuickSyncService(
         return (presenceSnapshots, activitiesInserted);
     }
 
-    // Returns the number of newly-started activities, or null when the member has no
-    // presence (or their user row couldn't be upserted) and no snapshot was taken.
-    private static async Task<int?> SnapshotMemberPresenceAsync(
+    // Returns the number of newly-started activities, or null when no snapshot was taken: the member is
+    // offline and the table knows it, or their user row couldn't be upserted.
+    private async Task<int?> SnapshotMemberPresenceAsync(
         DiscordDbContext db,
         UserService userService,
         DiscordGuild guild,
@@ -240,89 +245,47 @@ internal sealed class BootQuickSyncService(
         DateTime now)
     {
         var presence = member.Presence;
-        if (presence is null) return null;
+        var (_, after) = presenceStatuses.Observe(member.Id, presence);
+        var before = default(DeviceStatuses);
+        if (after.IsOffline)
+        {
+            // Went offline while the bot was down. No event tells it, so without this row the member
+            // stays online until the next time they come back.
+            before = await LastStoredStatusesAsync(db, guild.Id, member.Id);
+            if (before.IsOffline) return null;
+        }
 
         var userResult = await userService.UpsertUserAsync(member);
         if (!userResult.IsSuccess) return null;
-        var userGuid = userResult.Value;
 
+        var activities = after.IsOffline ? [] : ActivitySnapshot.FromAll(presence?.Activities);
         db.PresenceEvents.Add(new PresenceEventEntity
         {
             UserDiscordId = member.Id,
             GuildDiscordId = guild.Id,
             EventType = PresenceEventType.BootSnapshot,
-            DesktopStatusBefore = (int)DiscordUserStatus.Offline,
-            MobileStatusBefore = (int)DiscordUserStatus.Offline,
-            WebStatusBefore = (int)DiscordUserStatus.Offline,
-            DesktopStatusAfter = GetStatusValue(presence.ClientStatus?.Desktop),
-            MobileStatusAfter = GetStatusValue(presence.ClientStatus?.Mobile),
-            WebStatusAfter = GetStatusValue(presence.ClientStatus?.Web),
-            ActivitiesAfterJson = SerializeActivities(presence.Activities),
+            DesktopStatusBefore = before.Desktop,
+            MobileStatusBefore = before.Mobile,
+            WebStatusBefore = before.Web,
+            DesktopStatusAfter = after.Desktop,
+            MobileStatusAfter = after.Mobile,
+            WebStatusAfter = after.Web,
+            ActivitiesAfterJson = ActivitySnapshot.Serialize(activities),
             EventTimestampUtc = now,
             ReceivedAtUtc = now
         });
 
-        var activitiesInserted = await StartMissingActivitiesAsync(db, presence.Activities, userGuid, guildGuid, now);
+        var activitiesInserted = await ActivityTracker.ApplyAsync(
+            db, userResult.Value, guildGuid, before: null, activities, canEnd: true, now);
 
         await db.SaveChangesAsync();
         return activitiesInserted;
     }
 
-    private static async Task<int> StartMissingActivitiesAsync(
-        DiscordDbContext db,
-        IReadOnlyList<DiscordActivity>? activities,
-        Guid userGuid,
-        Guid guildGuid,
-        DateTime now)
-    {
-        if (activities is not { Count: > 0 }) return 0;
-
-        var inserted = 0;
-        foreach (var activity in activities)
-        {
-            var hasActive = await db.Activities
-                .AnyAsync(a => a.UserId == userGuid && a.IsActive
-                    && a.Name == activity.Name && a.ActivityType == (int)activity.ActivityType);
-
-            if (!hasActive)
-            {
-                db.Activities.Add(new ActivityEntity
-                {
-                    UserId = userGuid,
-                    GuildId = guildGuid,
-                    ActivityType = (int)activity.ActivityType,
-                    Name = activity.Name,
-                    StreamUrl = activity.StreamUrl,
-                    IsActive = true,
-                    FirstSeenAtUtc = now,
-                    LastSeenAtUtc = now
-                });
-                inserted++;
-            }
-        }
-
-        return inserted;
-    }
-
-    private static int GetStatusValue(Optional<DiscordUserStatus>? status)
-    {
-        if (status?.HasValue == true)
-            return (int)status.Value.Value;
-        return (int)DiscordUserStatus.Offline;
-    }
-
-    private static string? SerializeActivities(IReadOnlyList<DiscordActivity>? activities)
-    {
-        if (activities is null || activities.Count == 0)
-            return null;
-
-        var activityData = activities.Select(a => new
-        {
-            a.Name,
-            Type = (int)a.ActivityType,
-            a.StreamUrl
-        }).ToList();
-
-        return JsonSerializer.Serialize(activityData, JsonOptions);
-    }
+    private static async Task<DeviceStatuses> LastStoredStatusesAsync(DiscordDbContext db, ulong guildId, ulong userId) =>
+        await db.PresenceEvents
+            .Where(p => p.UserDiscordId == userId && p.GuildDiscordId == guildId)
+            .OrderByDescending(p => p.ReceivedAtUtc)
+            .Select(p => new DeviceStatuses(p.DesktopStatusAfter, p.MobileStatusAfter, p.WebStatusAfter))
+            .FirstOrDefaultAsync();
 }

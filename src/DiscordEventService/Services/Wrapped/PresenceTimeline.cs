@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace DiscordEventService.Services.Wrapped;
 
 // One presence event: the state after it. ActivitiesJson is presence_events.activities_after_json,
-// an array of { name, type, streamUrl }, or null when the user runs nothing.
+// an array of ActivitySnapshot, or null when the user runs nothing.
 internal readonly record struct PresenceRow(
     ulong UserId, DateTime AtUtc, int DesktopStatus, int MobileStatus, int WebStatus, string? ActivitiesJson);
 

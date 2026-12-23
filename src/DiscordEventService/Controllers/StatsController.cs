@@ -206,6 +206,11 @@ public sealed class StatsController(DiscordDbContext db) : ControllerBase
     public async Task<ActionResult<List<ActivityStatDto>>> TopActivities(CancellationToken ct) => await
         db.Activities.AsNoTracking()
             .Where(a => a.Name != null)
+            // Each song is a row that starts at the instant the previous one ends. Count the
+            // listening session, not its songs.
+            .Where(a => !db.Activities.Any(prev =>
+                prev.UserId == a.UserId && prev.Name == a.Name && prev.ActivityType == a.ActivityType
+                && prev.EndedAtUtc == a.FirstSeenAtUtc && prev.Id != a.Id))
             .GroupBy(a => a.Name)
             .Select(g => new { Name = g.Key!, Count = g.LongCount() })
             .OrderByDescending(x => x.Count)
@@ -245,11 +250,8 @@ public sealed class StatsController(DiscordDbContext db) : ControllerBase
             topEmotes, channels, topActivities, heatmap, CommunityHeatmapDays);
     }
 
-    // Data reality: the bot currently records only the activity name ("Spotify") for
-    // Listening presence — the rich track fields (title, artist, album, art) are
-    // NULL/placeholder. So track is null when the stored "song title" is just the generic
-    // activity name, and top-tracks excludes that placeholder until richer presence is
-    // ingested.
+    // Rows from before 2026-12-23 carry the activity name ("Spotify") as the song title and no other
+    // track field. So track is null for that placeholder, and top-tracks leaves it out.
     [HttpGet("spotify")]
     [ProducesResponseType<SpotifyDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<SpotifyDto>> Spotify(CancellationToken ct)

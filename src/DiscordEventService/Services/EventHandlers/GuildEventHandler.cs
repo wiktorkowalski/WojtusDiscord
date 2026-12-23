@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DiscordEventService.Services.EventHandlers;
 
-internal sealed class GuildEventHandler(EventPipeline pipeline) :
+internal sealed class GuildEventHandler(EventPipeline pipeline, PresenceStatusTracker presenceStatuses) :
     IEventHandler<GuildCreatedEventArgs>,
     IEventHandler<GuildAvailableEventArgs>,
     IEventHandler<GuildUpdatedEventArgs>,
@@ -14,6 +14,9 @@ internal sealed class GuildEventHandler(EventPipeline pipeline) :
 {
     public async Task HandleEventAsync(DiscordClient sender, GuildCreatedEventArgs e)
     {
+        // Before the first await, so the first presence update of a member finds the statuses read.
+        presenceStatuses.Seed(e.Guild);
+
         await pipeline.ExecuteAsync(e, "GuildCreated", nameof(GuildEventHandler),
             e.Guild.Id, null, null, async ctx =>
             {
