@@ -9,5 +9,6 @@ internal sealed class RoleEventEntityConfiguration : IEntityTypeConfiguration<Ro
     public void Configure(EntityTypeBuilder<RoleEventEntity> builder)
     {
         builder.HasIndex(r => new { r.GuildDiscordId, r.EventTimestampUtc });
+        builder.Property(r => r.ChangesJson).HasColumnType("jsonb");
     }
 }

@@ -158,6 +158,34 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
         Assert.Equal(3, await QueryCountAsync("SELECT count(*)::int AS n FROM channel_events"));
     }
 
+    // 192 = a voice channel status was set, with the text in the options. 72 = a message was deleted, with the
+    // channel in the options. 11 = a channel was changed: channel metadata stays visible.
+    [Fact]
+    public async Task HiddenChannel_HidesItsEntriesInTheAuditLog()
+    {
+        await using (var context = NewContext())
+        {
+            await context.AuditLogEvents.ExecuteDeleteAsync();
+            context.AuditLogEvents.AddRange(
+                AuditLog(192, targetDiscordId: HiddenChannelDiscordId),
+                AuditLog(192, targetDiscordId: null),
+                AuditLog(192, targetDiscordId: null, optionsChannelId: HiddenChannelDiscordId),
+                AuditLog(72, targetDiscordId: 5, optionsChannelId: HiddenChannelDiscordId),
+                AuditLog(72, targetDiscordId: 5, optionsChannelId: VisibleChannelDiscordId),
+                AuditLog(73, targetDiscordId: HiddenChannelDiscordId),
+                AuditLog(73, targetDiscordId: VisibleChannelDiscordId),
+                AuditLog(11, targetDiscordId: HiddenChannelDiscordId),
+                AuditLog(192, targetDiscordId: VisibleChannelDiscordId));
+            await context.SaveChangesAsync();
+        }
+
+        await ApplyAsync(new QueryDatabaseOptions { HiddenChannelIds = [HiddenChannelDiscordId] });
+        Assert.Equal(new[] { 11, 72, 73, 192 }, await VisibleActionsAsync());
+
+        await ApplyAsync(new QueryDatabaseOptions());
+        Assert.Equal(new[] { 11, 72, 72, 73, 73, 192, 192, 192 }, await VisibleActionsAsync());
+    }
+
     [Fact]
     public async Task NoSettingsWrittenYet_StillHidesDeleted()
     {
@@ -255,6 +283,14 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
 
     private Task<int> CountPinsAsync(ulong channelDiscordId) =>
         QueryCountAsync($"SELECT count(*)::int AS n FROM pin_events WHERE channel_discord_id = {channelDiscordId}");
+
+    private async Task<int[]> VisibleActionsAsync()
+    {
+        var (text, failed) = await NewService().RunAsync("SELECT action_type AS n FROM audit_log_events ORDER BY 1", CancellationToken.None);
+        Assert.False(failed, text);
+        using var doc = JsonDocument.Parse(text);
+        return [.. doc.RootElement.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("n").GetInt32())];
+    }
 
     private async Task<int> QueryCountAsync(string sql)
     {
@@ -377,6 +413,16 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
         ChannelDiscordId = channelDiscordId,
         GuildDiscordId = GuildDiscordId,
         EventType = type,
+        EventTimestampUtc = DateTime.UtcNow,
+        ReceivedAtUtc = DateTime.UtcNow,
+    };
+
+    private static AuditLogEventEntity AuditLog(int actionType, ulong? targetDiscordId, ulong? optionsChannelId = null) => new()
+    {
+        GuildDiscordId = GuildDiscordId,
+        TargetDiscordId = targetDiscordId,
+        ActionType = actionType,
+        OptionsJson = optionsChannelId is null ? null : $$"""{"channel_id":"{{optionsChannelId}}"}""",
         EventTimestampUtc = DateTime.UtcNow,
         ReceivedAtUtc = DateTime.UtcNow,
     };

@@ -24,6 +24,10 @@ public class ChannelEventEntity
     public string? TopicAfter { get; set; }
     public int? PositionBefore { get; set; }
     public int? PositionAfter { get; set; }
+
+    // Only on Updated: the changed settings without a column of their own (ChangeSet).
+    public string? ChangesJson { get; set; }
+
     // Only on VoiceStatusUpdated; null there = the status was removed.
     public string? VoiceStatus { get; set; }
 

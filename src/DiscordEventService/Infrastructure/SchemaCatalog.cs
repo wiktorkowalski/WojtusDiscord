@@ -31,7 +31,7 @@ public sealed class SchemaCatalog
         "meme_index", "message_edit_history", "message_events", "message_mentions", "messages", "pin_events",
         "poll_events", "presence_events", "raw_event_logs", "reaction_events", "role_events", "roles",
         "scheduled_events", "stage_instance_events", "stage_instances", "sticker_events", "stickers",
-        "thread_events", "thread_sync_events", "typing_events", "user_name_history", "users",
+        "thread_events", "thread_sync_events", "typing_events", "user_avatar_history", "user_name_history", "users",
         "voice_server_events", "voice_state_events", "webhook_events", "webhooks",
     ];
 

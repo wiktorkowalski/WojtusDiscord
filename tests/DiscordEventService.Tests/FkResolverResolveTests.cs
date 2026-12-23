@@ -25,6 +25,7 @@ public sealed class FkResolverResolveTests(PostgresFixture fixture) : IClassFixt
         await _db.Database.MigrateAsync();
         await _db.Channels.ExecuteDeleteAsync();
         await _db.UserNameHistory.ExecuteDeleteAsync();
+        await _db.UserAvatarHistory.ExecuteDeleteAsync();
         await _db.Users.ExecuteDeleteAsync();
         await _db.Guilds.ExecuteDeleteAsync();
         _db.ChangeTracker.Clear();

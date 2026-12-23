@@ -20,6 +20,8 @@ public class GuildEventEntity
     public string? IconHashAfter { get; set; }
     public ulong? OwnerDiscordIdBefore { get; set; }
     public ulong? OwnerDiscordIdAfter { get; set; }
+    // Only on Updated: the changed settings without a column of their own (ChangeSet).
+    public string? ChangesJson { get; set; }
 
     public DateTime EventTimestampUtc { get; set; }
     public DateTime ReceivedAtUtc { get; set; }

@@ -18,6 +18,7 @@ public sealed class UserUpsertTests(PostgresFixture fixture) : IClassFixture<Pos
         _db = NewContext();
         await _db.Database.MigrateAsync();
         await _db.UserNameHistory.ExecuteDeleteAsync();
+        await _db.UserAvatarHistory.ExecuteDeleteAsync();
         await _db.Users.ExecuteDeleteAsync();
     }
 
@@ -125,6 +126,42 @@ public sealed class UserUpsertTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.Null(history.UsernameAfter);
         Assert.Equal("Clyde", history.GlobalNameBefore);
         Assert.Equal("Clyde AI", history.GlobalNameAfter);
+    }
+
+    // GUILD_MEMBER_UPDATE and PRESENCE_UPDATE can bring the same change at once.
+    [Fact]
+    public async Task UpsertUserAsync_WhenTheSameChangeComesTwiceAtOnce_WritesOneHistoryRow()
+    {
+        await new UserService(_db, NullLogger<UserService>.Instance).UpsertUserAsync(MakeUser(800UL, "ewa", "Ewa", "a1"));
+
+        // The lock holds every writer after its first read, so each one has seen the old row.
+        await using var blocker = NewContext();
+        await using var tx = await blocker.Database.BeginTransactionAsync();
+        await blocker.Database.ExecuteSqlAsync($"SELECT 1 FROM users WHERE discord_id = 800 FOR UPDATE");
+
+        var writers = Enumerable.Range(0, 4).Select(async _ =>
+        {
+            await using var db = NewContext();
+            await new UserService(db, NullLogger<UserService>.Instance).UpsertUserAsync(MakeUser(800UL, "ewa2", "Ewa", "a2"));
+        }).ToArray();
+
+        await using var watcher = NewContext();
+        for (var i = 0; i < 200 && await WaitingAsync() < writers.Length; i++)
+            await Task.Delay(50);
+        Assert.Equal(writers.Length, await WaitingAsync());
+
+        await tx.CommitAsync();
+        await Task.WhenAll(writers);
+
+        await using var verify = NewContext();
+        var avatar = await verify.UserAvatarHistory.SingleAsync();
+        Assert.Equal(("a1", "a2"), (avatar.AvatarHashBefore, avatar.AvatarHashAfter));
+        var name = await verify.UserNameHistory.SingleAsync();
+        Assert.Equal(("ewa", "ewa2", null, null), (name.UsernameBefore, name.UsernameAfter, name.GlobalNameBefore, name.GlobalNameAfter));
+        Assert.Equal("a2", (await verify.Users.SingleAsync(u => u.DiscordId == 800UL)).AvatarHash);
+
+        Task<int> WaitingAsync() => watcher.Database.SqlQuery<int>(
+            $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync();
     }
 
     private DiscordDbContext NewContext()

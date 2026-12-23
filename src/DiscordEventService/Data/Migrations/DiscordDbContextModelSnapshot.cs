@@ -17,7 +17,7 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223185748_AddMessageDetails";
+    public override string LastMigrationId => "20261223191159_AddChangeHistory";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2198,6 +2198,42 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("DiscordEventService.Data.Entities.Core.UserAvatarHistoryEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id")
+                    .HasDefaultValueSql("uuidv7()");
+
+                b.Property<string>("AvatarHashAfter")
+                    .HasColumnType("text")
+                    .HasColumnName("avatar_hash_after");
+
+                b.Property<string>("AvatarHashBefore")
+                    .HasColumnType("text")
+                    .HasColumnName("avatar_hash_before");
+
+                b.Property<DateTime>("ChangedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at_utc");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_user_avatar_history");
+
+                b.HasIndex("ChangedAtUtc")
+                    .HasDatabaseName("ix_user_avatar_history_changed_at_utc");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_user_avatar_history_user_id");
+
+                b.ToTable("user_avatar_history");
+            });
+
         modelBuilder.Entity("DiscordEventService.Data.Entities.Core.UserEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -2635,6 +2671,10 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("id")
                     .HasDefaultValueSql("uuidv7()");
 
+                b.Property<string>("ChangesJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("changes_json");
+
                 b.Property<long>("ChannelDiscordId")
                     .HasColumnType("bigint")
                     .HasColumnName("channel_discord_id");
@@ -2902,6 +2942,10 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id")
                     .HasDefaultValueSql("uuidv7()");
+
+                b.Property<string>("ChangesJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("changes_json");
 
                 b.Property<DateTime>("EventTimestampUtc")
                     .HasColumnType("timestamp with time zone")
@@ -3650,6 +3694,10 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id")
                     .HasDefaultValueSql("uuidv7()");
+
+                b.Property<string>("ChangesJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("changes_json");
 
                 b.Property<int?>("ColorAfter")
                     .HasColumnType("integer")
@@ -4607,6 +4655,18 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_stickers_guilds_guild_id");
 
                 b.Navigation("Guild");
+            });
+
+        modelBuilder.Entity("DiscordEventService.Data.Entities.Core.UserAvatarHistoryEntity", b =>
+            {
+                b.HasOne("DiscordEventService.Data.Entities.Core.UserEntity", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_avatar_history_users_user_id");
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("DiscordEventService.Data.Entities.Core.UserNameHistoryEntity", b =>
