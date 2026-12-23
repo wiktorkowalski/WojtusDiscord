@@ -117,7 +117,9 @@
     "Created": 0,
     "Deleted": 2,
     "PinsUpdated": 3,
-    "Updated": 1
+    "Updated": 1,
+    "VoiceStartTimeUpdated": 5,
+    "VoiceStatusUpdated": 4
   },
   "DiscordEventService.Data.Entities.Events.GuildEventType": {
     "Available": 1,

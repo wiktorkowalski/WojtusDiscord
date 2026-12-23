@@ -6,7 +6,9 @@ public enum ChannelEventType
     Created = 0,
     Updated = 1,
     Deleted = 2,
-    PinsUpdated = 3
+    PinsUpdated = 3,
+    VoiceStatusUpdated = 4,
+    VoiceStartTimeUpdated = 5
 }
 
 public class ChannelEventEntity
@@ -22,6 +24,12 @@ public class ChannelEventEntity
     public string? TopicAfter { get; set; }
     public int? PositionBefore { get; set; }
     public int? PositionAfter { get; set; }
+    // Only on VoiceStatusUpdated; null there = the status was removed.
+    public string? VoiceStatus { get; set; }
+
+    // Only on VoiceStartTimeUpdated; null there = the last member left the voice channel.
+    public DateTime? VoiceStartedAtUtc { get; set; }
+
     public DateTime EventTimestampUtc { get; set; }
     public DateTime ReceivedAtUtc { get; set; }
 

@@ -42,6 +42,7 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
         await _db.PollEvents.ExecuteDeleteAsync();
         await _db.ReactionEvents.ExecuteDeleteAsync();
         await _db.PinEvents.ExecuteDeleteAsync();
+        await _db.ChannelEvents.ExecuteDeleteAsync();
         await _db.MemeAnnotations.ExecuteDeleteAsync();
         await _db.MemeIndex.ExecuteDeleteAsync();
         await _db.AutoModEvents.ExecuteDeleteAsync();
@@ -134,6 +135,27 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
         await ApplyAsync(new QueryDatabaseOptions());
         Assert.Equal(1, await CountPinsAsync(HiddenChannelDiscordId));
         Assert.Equal(1, await CountPinsAsync(ThreadInHiddenChannelDiscordId));
+    }
+
+    // A member writes the voice status; the rest of channel_events is metadata and stays visible (ADR-0006).
+    [Fact]
+    public async Task HiddenChannel_HidesItsVoiceStatusOnly()
+    {
+        await using (var context = NewContext())
+        {
+            context.ChannelEvents.AddRange(
+                ChannelEvent(HiddenChannelDiscordId, ChannelEventType.VoiceStatusUpdated),
+                ChannelEvent(HiddenChannelDiscordId, ChannelEventType.Updated),
+                ChannelEvent(VisibleChannelDiscordId, ChannelEventType.VoiceStatusUpdated));
+            await context.SaveChangesAsync();
+        }
+
+        await ApplyAsync(new QueryDatabaseOptions { HiddenChannelIds = [HiddenChannelDiscordId] });
+        Assert.Equal(0, await QueryCountAsync($"SELECT count(*)::int AS n FROM channel_events WHERE channel_discord_id = {HiddenChannelDiscordId} AND event_type = 4"));
+        Assert.Equal(2, await QueryCountAsync("SELECT count(*)::int AS n FROM channel_events"));
+
+        await ApplyAsync(new QueryDatabaseOptions());
+        Assert.Equal(3, await QueryCountAsync("SELECT count(*)::int AS n FROM channel_events"));
     }
 
     [Fact]
@@ -346,6 +368,15 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
     {
         ChannelDiscordId = channelDiscordId,
         GuildDiscordId = GuildDiscordId,
+        EventTimestampUtc = DateTime.UtcNow,
+        ReceivedAtUtc = DateTime.UtcNow,
+    };
+
+    private static ChannelEventEntity ChannelEvent(ulong channelDiscordId, ChannelEventType type) => new()
+    {
+        ChannelDiscordId = channelDiscordId,
+        GuildDiscordId = GuildDiscordId,
+        EventType = type,
         EventTimestampUtc = DateTime.UtcNow,
         ReceivedAtUtc = DateTime.UtcNow,
     };
