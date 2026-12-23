@@ -11,10 +11,12 @@ internal sealed class SocketLifecycleHandler(
     DowntimeTrackerService tracker,
     GuildBackfillOrchestrator orchestrator,
     BootQuickSyncService quickSyncService,
+    GatewayGapTracker gaps,
     ILogger<SocketLifecycleHandler> logger) :
     IEventHandler<SocketClosedEventArgs>,
     IEventHandler<SessionResumedEventArgs>,
-    IEventHandler<GuildDownloadCompletedEventArgs>
+    IEventHandler<GuildDownloadCompletedEventArgs>,
+    IEventHandler<GuildAvailableEventArgs>
 {
     private static readonly TimeSpan ReconnectGapThreshold = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReconnectBackfillBuffer = TimeSpan.FromMinutes(5);
@@ -65,6 +67,7 @@ internal sealed class SocketLifecycleHandler(
     public async Task HandleEventAsync(DiscordClient sender, GuildDownloadCompletedEventArgs e)
     {
         BotMetrics.GuildDownloadCompleted();
+        gaps.FinishBoot();
 
         // Boot to a filled gateway cache. Only the first cold connect of the process is kept,
         // and only that one is the boot.
@@ -107,9 +110,7 @@ internal sealed class SocketLifecycleHandler(
                     return;
                 }
 
-                await EnqueueReconnectBackfillsAsync(e.Guilds.Keys, lastAlive.Value, now, gap);
-                foreach (var guildId in e.Guilds.Keys)
-                    await quickSyncService.SnapshotPresencesAsync(guildId);
+                await SyncGapAsync(e.Guilds.Keys, lastAlive.Value, now, gap);
             }
             catch (Exception ex)
             {
@@ -118,7 +119,30 @@ internal sealed class SocketLifecycleHandler(
         }
     }
 
-    private async Task EnqueueReconnectBackfillsAsync(
+    // A new session in the same process: Discord replays nothing, and GuildDownloadCompleted does not
+    // come again. During the boot the same event is only a step before GuildDownloadCompleted.
+    public async Task HandleEventAsync(DiscordClient sender, GuildAvailableEventArgs e)
+    {
+        if (!gaps.IsBootFinished) return;
+
+        using (logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = Guid.NewGuid() }))
+        {
+            try
+            {
+                // No quick-sync for a short gap, as at boot: the measured gap can be too short, and
+                // ReconnectBackfillBuffer covers the difference only on the backfill path.
+                var now = DateTime.UtcNow;
+                var gapStart = gaps.SyncStart(now) ?? now;
+                await SyncGapAsync([e.Guild.Id], gapStart, now, now - gapStart);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to sync guild {GuildId} after a reconnect", e.Guild.Id);
+            }
+        }
+    }
+
+    private async Task SyncGapAsync(
         IEnumerable<ulong> guildIds,
         DateTime lastAlive,
         DateTime now,
@@ -139,10 +163,17 @@ internal sealed class SocketLifecycleHandler(
         foreach (var guildId in guildIds)
         {
             var jobId = await orchestrator.EnqueueBackfillFromAsync(guildId, afterTimestamp);
-            if (jobId is not null)
-                logger.LogInformation(
-                    "Reconnect backfill enqueued for guild {GuildId} after gap {GapDuration:c}, backfilling from {AfterTimestampUtc:O}",
-                    guildId, gap, afterTimestamp);
+            if (jobId is null)
+            {
+                // The active chain can be past its messages step, so it does not cover this gap.
+                await quickSyncService.SyncAsync(guildId);
+                continue;
+            }
+
+            logger.LogInformation(
+                "Reconnect backfill enqueued for guild {GuildId} after gap {GapDuration:c}, backfilling from {AfterTimestampUtc:O}",
+                guildId, gap, afterTimestamp);
+            await quickSyncService.SnapshotPresencesAsync(guildId);
         }
     }
 }

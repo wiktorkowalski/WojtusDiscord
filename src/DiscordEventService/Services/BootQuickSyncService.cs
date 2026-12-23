@@ -254,8 +254,10 @@ internal sealed class BootQuickSyncService(
         {
             // Went offline while the bot was down. No event tells it, so without this row the member
             // stays online until the next time they come back.
-            before = await LastStoredStatusesAsync(db, guild.Id, member.Id);
-            if (before == default) return null;
+            var last = await LastStoredPresenceAsync(db, guild.Id, member.Id);
+            // A console player has no device but does have a game.
+            if (last is null || (last.Statuses == default && last.ActivitiesJson is null)) return null;
+            before = last.Statuses;
         }
 
         var userResult = await userService.UpsertUserAsync(member);
@@ -285,10 +287,13 @@ internal sealed class BootQuickSyncService(
         return activitiesInserted;
     }
 
-    private static async Task<DeviceStatuses> LastStoredStatusesAsync(DiscordDbContext db, ulong guildId, ulong userId) =>
+    private static async Task<StoredPresence?> LastStoredPresenceAsync(DiscordDbContext db, ulong guildId, ulong userId) =>
         await db.PresenceEvents
             .Where(p => p.UserDiscordId == userId && p.GuildDiscordId == guildId)
             .OrderByDescending(p => p.ReceivedAtUtc)
-            .Select(p => new DeviceStatuses(p.DesktopStatusAfter, p.MobileStatusAfter, p.WebStatusAfter))
+            .Select(p => new StoredPresence(
+                new DeviceStatuses(p.DesktopStatusAfter, p.MobileStatusAfter, p.WebStatusAfter), p.ActivitiesAfterJson))
             .FirstOrDefaultAsync();
+
+    private sealed record StoredPresence(DeviceStatuses Statuses, string? ActivitiesJson);
 }

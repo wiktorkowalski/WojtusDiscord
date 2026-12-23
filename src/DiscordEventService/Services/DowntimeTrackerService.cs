@@ -93,6 +93,24 @@ internal sealed class DowntimeTrackerService(DiscordDbContext db, ILogger<Downti
         return row.Id;
     }
 
+    public async Task RecordGatewayDisconnectAsync(GatewayGap gap)
+    {
+        var row = new BotDowntimeIntervalEntity
+        {
+            StartedAtUtc = gap.StartedAtUtc,
+            EndedAtUtc = gap.EndedAtUtc,
+            Type = BotDowntimeType.GatewayDisconnect,
+            DetectionMethod = BotDowntimeDetectionMethod.GatewayEvent,
+            Notes = "Heartbeat ticks saw the gateway disconnected"
+        };
+        db.BotDowntimeIntervals.Add(row);
+        await db.SaveChangesAsync();
+        BotMetrics.DowntimeIntervalWritten(row.Type.ToString());
+        logger.LogInformation(
+            "Recorded GatewayDisconnect downtime {DowntimeId}: {DurationSeconds:F0}s",
+            row.Id, (gap.EndedAtUtc - gap.StartedAtUtc).TotalSeconds);
+    }
+
     public async Task RecordHeartbeatAsync(
         DateTime nowUtc,
         bool? isGatewayConnected = null,

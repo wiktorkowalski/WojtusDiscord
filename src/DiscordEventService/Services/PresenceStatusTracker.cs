@@ -33,12 +33,21 @@ internal sealed class PresenceStatusTracker
         }
     }
 
+    // Once per GUILD_CREATE, before anything else reads the presences.
     public void Seed(DiscordGuild guild)
     {
         foreach (var member in guild.Members.Values)
         {
-            if (member.Presence is { } presence)
-                Observe(member.Id, presence);
+            if (member.Presence is not { } presence)
+                continue;
+
+            // GUILD_CREATE lists only who is online, and DSharpPlus keeps the old objects of the rest. An
+            // object that was already read is such a rest: the member left while the gateway was down.
+            // Above 250 members Discord leaves such a member out of guild.Members too; this bot's guild
+            // is far below that.
+            if (presence.ClientStatus is null)
+                SetStatus(presence, DiscordUserStatus.Offline);
+            Observe(member.Id, presence);
         }
     }
 
@@ -55,6 +64,9 @@ internal sealed class PresenceStatusTracker
 
     private static int Value(Optional<DiscordUserStatus> status) =>
         status.HasValue ? (int)status.Value : (int)DiscordUserStatus.Offline;
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_Status")]
+    private static extern void SetStatus(DiscordPresence presence, DiscordUserStatus value);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_ClientStatus")]
     private static extern void SetClientStatus(DiscordPresence presence, DiscordClientStatus? value);

@@ -8,6 +8,7 @@ internal sealed class HeartbeatBackgroundService(
     IServiceScopeFactory scopeFactory,
     DiscordClient discordClient,
     GatewayWatchdog watchdog,
+    GatewayGapTracker gaps,
     IHostApplicationLifetime lifetime,
     ILogger<HeartbeatBackgroundService> logger) : BackgroundService
 {
@@ -35,6 +36,7 @@ internal sealed class HeartbeatBackgroundService(
         {
             var nowUtc = DateTime.UtcNow;
             var (isConnected, latencyMs) = ReadGatewayState();
+            var gatewayGap = isConnected is { } connected ? gaps.Observe(nowUtc, connected) : null;
             var heartbeatWritten = false;
             try
             {
@@ -43,6 +45,8 @@ internal sealed class HeartbeatBackgroundService(
                 await tracker.RecordHeartbeatAsync(nowUtc, isConnected, latencyMs);
                 heartbeatWritten = true;
                 BotMetrics.HeartbeatWritten(succeeded: true);
+                if (gatewayGap is { } gap)
+                    await tracker.RecordGatewayDisconnectAsync(gap);
 
                 var hadPendingWindow = _outage.HasPendingWindow;
                 var window = _outage.OnWriteSucceeded(nowUtc);
@@ -71,7 +75,7 @@ internal sealed class HeartbeatBackgroundService(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Recording the DbUnreachable interval failed; will retry next tick");
+                logger.LogWarning(ex, "Recording a downtime interval failed; a DbUnreachable one is retried next tick");
             }
 
             if (watchdog.ShouldRestart(isConnected == true, Stopwatch.GetElapsedTime(startedAt)))

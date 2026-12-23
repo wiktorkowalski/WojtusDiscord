@@ -47,11 +47,28 @@ public sealed class DowntimeDbUnreachableTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task CrashLoopAlert_IgnoresDbUnreachableIntervals_ButStillFiresOnRealRestarts()
+    public async Task RecordGatewayDisconnectAsync_WritesOneClosedInterval()
+    {
+        var gap = new GatewayGap(DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow);
+
+        await new DowntimeTrackerService(_db, NullLogger<DowntimeTrackerService>.Instance).RecordGatewayDisconnectAsync(gap);
+
+        var row = await NewContext().BotDowntimeIntervals.SingleAsync();
+        Assert.Equal(BotDowntimeType.GatewayDisconnect, row.Type);
+        Assert.Equal(gap.StartedAtUtc, row.StartedAtUtc, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(gap.EndedAtUtc, row.EndedAtUtc!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public async Task CrashLoopAlert_IgnoresOutagesTheProcessSurvived_ButStillFiresOnRealRestarts()
     {
         var now = DateTime.UtcNow;
         for (var i = 0; i < 3; i++)
+        {
             _db.BotDowntimeIntervals.Add(Interval(BotDowntimeType.DbUnreachable, now.AddMinutes(-20 + i)));
+            _db.BotDowntimeIntervals.Add(Interval(BotDowntimeType.GatewayDisconnect, now.AddMinutes(-20 + i)));
+        }
+
         await _db.SaveChangesAsync();
 
         var handler = new CapturingHandler();
@@ -71,7 +88,7 @@ public sealed class DowntimeDbUnreachableTests(PostgresFixture fixture)
         Assert.DoesNotContain(handler.Bodies, body => body.Contains("crash-loop"));
 
         for (var i = 0; i < 3; i++)
-            _db.BotDowntimeIntervals.Add(Interval(BotDowntimeType.GatewayDisconnect, now.AddMinutes(-10 + i)));
+            _db.BotDowntimeIntervals.Add(Interval(BotDowntimeType.Inferred, now.AddMinutes(-10 + i)));
         await _db.SaveChangesAsync();
 
         // Three real restarts — the alert must still fire (the exclusion is type-scoped).
