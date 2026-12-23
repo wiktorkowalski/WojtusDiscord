@@ -23,7 +23,7 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
                 || existing.GlobalName != user.GlobalName
                 || existing.AvatarHash != user.AvatarHash))
         {
-            return await UpdateUserWithHistoryAsync(user, existing.Username, existing.GlobalName, existing.AvatarHash, existing.Id);
+            return await UpdateUserWithHistoryAsync(user);
         }
 
         return await UpsertUserUnchangedAsync(user);
@@ -37,73 +37,65 @@ internal sealed class UserService(DiscordDbContext db, ILogger<UserService> logg
     private static bool UsernameChangedForHistory(string? oldUsername, string? newUsername) =>
         !string.Equals(oldUsername, newUsername, StringComparison.OrdinalIgnoreCase);
 
-    // A name or avatar change is the only flow that issues a SECOND write (the history row) after
-    // updating the user. Do it as load-modify-save committed in a SINGLE SaveChanges so the
-    // update and its history row land atomically (one implicit transaction, auto-retried under
-    // EnableRetryOnFailure). This avoids an explicit transaction + ChangeTracker.Clear, which on
-    // this shared DbContext would drop pending rows of batch-staging callers (e.g. the backfill
-    // jobs upsert authors mid-batch while messages/reactions are staged for one SaveChanges).
-    private async Task<UpsertResult<Guid>> UpdateUserWithHistoryAsync(
-        DiscordUser user, string? oldUsername, string? oldGlobalName, string? oldAvatarHash, Guid existingId)
+    // The user update and its history rows in one statement, so they land together and no caller's staged entity
+    // is flushed. Raw SQL because LINQ has no row lock: the lock makes a second event with the same change
+    // (GUILD_MEMBER_UPDATE and PRESENCE_UPDATE) wait, read the new values as its "before" and add no history row.
+    // NO KEY, because a plain FOR UPDATE also blocks the foreign key check of every new message of this user.
+    // The username rule is UsernameChangedForHistory.
+    private async Task<UpsertResult<Guid>> UpdateUserWithHistoryAsync(DiscordUser user)
     {
-        var usernameChanged = UsernameChangedForHistory(oldUsername, user.Username);
-        var globalNameChanged = oldGlobalName != user.GlobalName;
+        var discordId = (long)user.Id;
+        var (username, globalName, avatarHash) = (user.Username, user.GlobalName, user.AvatarHash);
+        var now = DateTime.UtcNow;
 
-        var entity = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == user.Id);
-        if (entity is null)
+        var rows = await db.Database.SqlQuery<StoredUserRow>($"""
+            WITH old AS (
+                SELECT id, username, global_name, avatar_hash FROM users WHERE discord_id = {discordId} FOR NO KEY UPDATE
+            ), updated AS (
+                UPDATE users u
+                SET username = {username}, global_name = {globalName}, discriminator = {user.Discriminator},
+                    avatar_hash = {avatarHash}, last_updated_utc = {now}
+                FROM old WHERE u.id = old.id
+            ), names AS (
+                INSERT INTO user_name_history (user_id, username_before, username_after, global_name_before, global_name_after, changed_at_utc)
+                SELECT id,
+                       CASE WHEN lower(username) <> lower({username}) THEN username END,
+                       CASE WHEN lower(username) <> lower({username}) THEN {username} END,
+                       CASE WHEN global_name IS DISTINCT FROM {globalName} THEN global_name END,
+                       CASE WHEN global_name IS DISTINCT FROM {globalName} THEN {globalName} END,
+                       {now}
+                FROM old WHERE lower(username) <> lower({username}) OR global_name IS DISTINCT FROM {globalName}
+            ), avatars AS (
+                INSERT INTO user_avatar_history (user_id, avatar_hash_before, avatar_hash_after, changed_at_utc)
+                SELECT id, avatar_hash, {avatarHash}, {now} FROM old WHERE avatar_hash IS DISTINCT FROM {avatarHash}
+            )
+            SELECT id, username, global_name, avatar_hash FROM old
+            """).ToListAsync();
+
+        if (rows is not [var old])
         {
             logger.LogError("User upsert lost the row for user {UserId} after detecting a name or avatar change", user.Id);
             return UpsertResult<Guid>.Failure($"User upsert lost the row for DiscordId={user.Id}");
         }
 
-        entity.Username = user.Username;
-        entity.GlobalName = user.GlobalName;
-        entity.Discriminator = user.Discriminator;
-        entity.AvatarHash = user.AvatarHash;
+        if (old.AvatarHash != avatarHash)
+            logger.LogInformation("Avatar changed for {UserId}: {OldAvatarHash} → {NewAvatarHash}", user.Id, old.AvatarHash, avatarHash);
 
-        var nameChanged = usernameChanged || globalNameChanged;
-        if (nameChanged)
-        {
-            db.UserNameHistory.Add(new UserNameHistoryEntity
-            {
-                UserId = existingId,
-                UsernameBefore = usernameChanged ? oldUsername : null,
-                UsernameAfter = usernameChanged ? user.Username : null,
-                GlobalNameBefore = globalNameChanged ? oldGlobalName : null,
-                GlobalNameAfter = globalNameChanged ? user.GlobalName : null,
-                ChangedAtUtc = DateTime.UtcNow
-            });
-        }
+        var usernameChanged = UsernameChangedForHistory(old.Username, username);
+        var globalNameChanged = old.GlobalName != globalName;
+        if (usernameChanged || globalNameChanged)
+            logger.LogInformation(
+                "User name changed for {UserId}: username {OldUsername} → {NewUsername}, global name {OldGlobalName} → {NewGlobalName}",
+                user.Id,
+                usernameChanged ? old.Username : "(unchanged)",
+                usernameChanged ? username : "(unchanged)",
+                globalNameChanged ? old.GlobalName : "(unchanged)",
+                globalNameChanged ? globalName : "(unchanged)");
 
-        if (oldAvatarHash != user.AvatarHash)
-        {
-            db.UserAvatarHistory.Add(new UserAvatarHistoryEntity
-            {
-                UserId = existingId,
-                AvatarHashBefore = oldAvatarHash,
-                AvatarHashAfter = user.AvatarHash,
-                ChangedAtUtc = DateTime.UtcNow
-            });
-        }
-
-        await db.SaveChangesAsync();
-
-        if (oldAvatarHash != user.AvatarHash)
-            logger.LogInformation("Avatar changed for {UserId}: {OldAvatarHash} → {NewAvatarHash}", user.Id, oldAvatarHash, user.AvatarHash);
-
-        if (!nameChanged)
-            return UpsertResult<Guid>.Success(existingId);
-
-        logger.LogInformation(
-            "User name changed for {UserId}: username {OldUsername} → {NewUsername}, global name {OldGlobalName} → {NewGlobalName}",
-            user.Id,
-            usernameChanged ? oldUsername : "(unchanged)",
-            usernameChanged ? user.Username : "(unchanged)",
-            globalNameChanged ? oldGlobalName : "(unchanged)",
-            globalNameChanged ? user.GlobalName : "(unchanged)");
-
-        return UpsertResult<Guid>.Success(existingId);
+        return UpsertResult<Guid>.Success(old.Id);
     }
+
+    private sealed record StoredUserRow(Guid Id, string Username, string? GlobalName, string? AvatarHash);
 
     // No change of a name or the avatar (or a brand-new user): a single set-based upsert. One statement, race-safe
     // insert-or-update, and — unlike SaveChanges — it never flushes a caller's staged entities.

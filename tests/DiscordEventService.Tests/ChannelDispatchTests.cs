@@ -41,7 +41,7 @@ public sealed class ChannelDispatchTests(PostgresFixture fixture) : IClassFixtur
     public async Task ChannelUpdate_StoresEveryChangedSetting()
     {
         await _gateway.SendAsync("CHANNEL_UPDATE", $$"""
-            {"id":"{{VoiceChannelId}}","guild_id":"{{GuildId}}","type":2,"name":"głos","position":1,"bitrate":96000,"user_limit":5,"nsfw":false,
+            {"id":"{{VoiceChannelId}}","guild_id":"{{GuildId}}","type":2,"name":"głos","position":1,"bitrate":96000,"user_limit":5,"nsfw":false,"rtc_region":"rotterdam",
              "rate_limit_per_user":10,"permission_overwrites":[{"id":"{{RoleId}}","type":0,"allow":"1024","deny":"2048"}]}
             """);
 
@@ -49,9 +49,29 @@ public sealed class ChannelDispatchTests(PostgresFixture fixture) : IClassFixtur
 
         AssertJson($$"""
             {"RateLimitPerUser":{"Before":null,"After":10},"Bitrate":{"Before":64000,"After":96000},"UserLimit":{"Before":0,"After":5},
+             "VoiceRegion":{"Before":null,"After":"rotterdam"},
              "PermissionOverwrites":{"Before":[],"After":[{"Id":"{{RoleId}}","Type":0,"Allow":"1024","Deny":"2048"}]} }
             """, row.ChangesJson);
         Assert.Null(row.NameAfter);
+    }
+
+    [Fact]
+    public async Task ChannelUpdate_OfAForum_StoresTheGuidelinesAndTheDefaultReaction()
+    {
+        const ulong forumId = 28;
+        await _gateway.SendAsync("CHANNEL_CREATE", Forum("stare", ""));
+        await _gateway.StoredAsync(db => db.ChannelEvents.Where(c => c.EventType == ChannelEventType.Created && c.ChannelDiscordId == forumId));
+
+        await _gateway.SendAsync("CHANNEL_UPDATE", Forum("nowe", ""","default_reaction_emoji":{"emoji_id":null,"emoji_name":"👍"}"""));
+
+        var row = await _gateway.StoredAsync(db => db.ChannelEvents.Where(c => c.EventType == ChannelEventType.Updated && c.ChannelDiscordId == forumId));
+        AssertJson("""
+            {"Topic":{"Before":"stare","After":"nowe"},"DefaultReaction":{"Before":null,"After":{"EmojiId":null,"EmojiName":"👍"} } }
+            """, row.ChangesJson);
+
+        static string Forum(string topic, string more) => $$"""
+            {"id":"28","guild_id":"{{GuildId}}","type":15,"name":"forum","position":3,"topic":"{{topic}}","permission_overwrites":[],"available_tags":[]{{more}} }
+            """;
     }
 
     [Fact]

@@ -172,16 +172,18 @@ public sealed class DatabaseQueryVisibilityTests(PostgresFixture fixture)
                 AuditLog(192, targetDiscordId: null, optionsChannelId: HiddenChannelDiscordId),
                 AuditLog(72, targetDiscordId: 5, optionsChannelId: HiddenChannelDiscordId),
                 AuditLog(72, targetDiscordId: 5, optionsChannelId: VisibleChannelDiscordId),
+                AuditLog(73, targetDiscordId: HiddenChannelDiscordId),
+                AuditLog(73, targetDiscordId: VisibleChannelDiscordId),
                 AuditLog(11, targetDiscordId: HiddenChannelDiscordId),
                 AuditLog(192, targetDiscordId: VisibleChannelDiscordId));
             await context.SaveChangesAsync();
         }
 
         await ApplyAsync(new QueryDatabaseOptions { HiddenChannelIds = [HiddenChannelDiscordId] });
-        Assert.Equal(new[] { 11, 72, 192 }, await VisibleActionsAsync());
+        Assert.Equal(new[] { 11, 72, 73, 192 }, await VisibleActionsAsync());
 
         await ApplyAsync(new QueryDatabaseOptions());
-        Assert.Equal(new[] { 11, 72, 72, 192, 192, 192 }, await VisibleActionsAsync());
+        Assert.Equal(new[] { 11, 72, 72, 73, 73, 192, 192, 192 }, await VisibleActionsAsync());
     }
 
     [Fact]
