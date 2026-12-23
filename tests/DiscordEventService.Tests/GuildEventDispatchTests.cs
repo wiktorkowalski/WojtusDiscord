@@ -319,6 +319,20 @@ public sealed class GuildEventDispatchTests : IAsyncLifetime
         await _gateway.StoredAsync(db => db.BotDowntimeIntervals.Where(d => d.EndedAtUtc != null));
     }
 
+    // GuildDownloadCompleted ends it when a new session starts without RESUMED.
+    [Fact]
+    public async Task SocketClosedAndGuildDownloadCompleted_AreTheStartAndTheEndOfAGatewayDisconnect()
+    {
+        await _gateway.CloseSocketAsync();
+        var row = await _gateway.StoredAsync(db => db.BotDowntimeIntervals);
+        Assert.Equal(
+            (BotDowntimeType.GatewayDisconnect, BotDowntimeDetectionMethod.GatewayEvent, null, "socket closed: code=4000 message=test"),
+            (row.Type, row.DetectionMethod, row.EndedAtUtc, row.Notes));
+
+        await _gateway.CompleteGuildDownloadAsync();
+        await _gateway.StoredAsync(db => db.BotDowntimeIntervals.Where(d => d.EndedAtUtc != null));
+    }
+
     // The columns of audit_log_events come from the frame: GatewayFrameTests.
     [Fact]
     public async Task AuditLogEntry_IsInTheRawLog()

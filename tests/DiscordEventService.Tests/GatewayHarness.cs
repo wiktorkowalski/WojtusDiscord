@@ -6,6 +6,8 @@ using DiscordEventService.Services;
 using DiscordEventService.Services.Conversation;
 using DiscordEventService.Services.GatewayFrames;
 using DSharpPlus;
+using DSharpPlus.EventArgs;
+using DSharpPlus.Clients;
 using Hangfire;
 using Hangfire.Common;
 using Hangfire.States;
@@ -106,6 +108,24 @@ internal sealed class GatewayHarness : IAsyncDisposable
         var payload = JsonConvert.DeserializeObject(frame, Dispatch.GetParameters()[0].ParameterType);
         await (Task)Dispatch.Invoke(_client, [payload])!;
     }
+
+    // For the events that DSharpPlus makes itself, without a frame that this client could get.
+    private async Task RaiseAsync<T>(object?[] arguments, params (string Property, object Value)[] values) where T : DiscordEventArgs
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var args = (T)Activator.CreateInstance(typeof(T), flags, binder: null, arguments, culture: null)!;
+        foreach (var (property, value) in values)
+            typeof(T).GetProperty(property)!.SetValue(args, value);
+
+        var dispatcher = (IEventDispatcher)typeof(DiscordClient).GetField("dispatcher", flags)!.GetValue(_client)!;
+        await dispatcher.DispatchAsync(_client, args);
+    }
+
+    public Task CloseSocketAsync() => RaiseAsync<SocketClosedEventArgs>(
+        [], (nameof(SocketClosedEventArgs.CloseCode), 4000), (nameof(SocketClosedEventArgs.CloseMessage), "test"));
+
+    // The orchestrator of a client that never connected reports no ready shard, so the last GUILD_CREATE does not raise it.
+    public Task CompleteGuildDownloadAsync() => RaiseAsync<GuildDownloadCompletedEventArgs>([_client.Guilds]);
 
     // DSharpPlus does not await its handlers, so the row comes a moment later. Exactly one row must match.
     public async Task<T> StoredAsync<T>(Func<DiscordDbContext, IQueryable<T>> query) =>
