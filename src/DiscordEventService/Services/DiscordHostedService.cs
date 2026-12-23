@@ -1,3 +1,4 @@
+using System.Net;
 using DiscordEventService.Data.Entities.Core;
 using DSharpPlus;
 using DSharpPlus.Exceptions;
@@ -34,7 +35,9 @@ internal sealed class DiscordHostedService(
             await client.ConnectAsync();
             logger.LogInformation("Connected to Discord as {Username}", client.CurrentUser?.Username ?? "Unknown");
         }
-        catch (UnauthorizedException ex)
+        // DSharpPlus throws this for a 403 too, and a 403 can be a passing block at the edge of Discord.
+        // Only a 401 is a rejected token.
+        catch (UnauthorizedException ex) when (ex.Response.ResponseCode == HttpStatusCode.Unauthorized)
         {
             watchdog.Disarm();
             logger.LogCritical(ex, "Invalid Discord bot token - check Discord:Token configuration. Service will continue without Discord connection.");
