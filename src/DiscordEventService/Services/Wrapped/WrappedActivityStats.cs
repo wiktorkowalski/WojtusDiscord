@@ -8,6 +8,9 @@ namespace DiscordEventService.Services.Wrapped;
 // time the game was open, and the time with somebody at the keyboard (PresenceTimeline).
 internal sealed partial class WrappedActivityStats
 {
+    // Until the end of 2026 a client that closed stayed stored as online, so the device hours are wrong.
+    private const int FirstYearWithDevices = 2027;
+
     // Somebody counts as a player of a game from half an hour up.
     private const double MinGameSeconds = 1800;
 
@@ -334,8 +337,11 @@ internal sealed partial class WrappedActivityStats
 
     public WrappedDevicesDto? Devices(ulong userId)
     {
+        if (_slice.Period.Year is not >= FirstYearWithDevices)
+            return null;
+
         var rows = _slice.Data.DeviceTime
-            .Where(d => d.UserId == userId && (_slice.Period.Year is not { } year || d.Year == year))
+            .Where(d => d.UserId == userId && d.Year == _slice.Period.Year)
             .ToList();
         var online = rows.Sum(d => d.OnlineSeconds);
         if (online < 20 * 3600)

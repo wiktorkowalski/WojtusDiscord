@@ -164,7 +164,7 @@ internal sealed class WrappedMessageStats
 
         var others = years.Where(y => y.Year != year && y.Messages > 0).ToList();
         if (others.All(y => y.Messages < current.Messages))
-            return ("record", others.OrderByDescending(y => y.Messages).ThenBy(y => y.Year).First().Year);
+            return ("record", earlier.OrderByDescending(y => y.Messages).ThenBy(y => y.Year).First().Year);
 
         var lastBetter = years.Where(y => y.Year < year && y.Messages >= current.Messages).Select(y => (int?)y.Year).Max();
         if (lastBetter is { } better && year - better >= 3)
@@ -315,9 +315,16 @@ internal sealed class WrappedMessageStats
             WrappedSlice.DayStamp(start.AddDays(length - 1)),
             days.Count,
             weeks,
-            Math.Max(1, (int)Math.Ceiling((_slice.Period.ToUtc - first).TotalDays / 7)),
+            // Calendar weeks, like the active ones: a year touches 53 of them.
+            ((Monday(_slice.Period.ToUtc.AddTicks(-1)).DayNumber - Monday(first).DayNumber) / 7) + 1,
             gapDays,
             comeback);
+    }
+
+    private static DateOnly Monday(DateTime utc)
+    {
+        var day = DateOnly.FromDateTime(WrappedPeriod.ToLocal(utc));
+        return day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
     }
 
     private static (DateOnly Start, int Length) LongestRun(List<DateOnly> sortedDays)

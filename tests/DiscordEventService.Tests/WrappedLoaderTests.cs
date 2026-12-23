@@ -156,6 +156,29 @@ public sealed class WrappedLoaderTests(PostgresFixture fixture) : IClassFixture<
         Assert.False(data.Messages.Single(m => m.Id == 2005).ToBot);
     }
 
+    // Typing is matched to the channel a message was sent in, so in a thread both must say the thread.
+    [Fact]
+    public async Task Load_TypingInAThread_KeepsTheChannelTheMessageHas()
+    {
+        const ulong Thread = 77;
+        await AddChannelAsync(Thread, "wątek", ChannelType.PublicThread, parent: General);
+        AddMessage(3001, Ala, Thread, 30, "piszę w wątku");
+        _db.TypingEvents.Add(new TypingEventEntity
+        {
+            UserDiscordId = Ala,
+            ChannelDiscordId = Thread,
+            GuildDiscordId = GuildId,
+            StartedAtUtc = Start.AddMinutes(30),
+        });
+        await _db.SaveChangesAsync();
+
+        var data = await NewLoader(NewContext()).LoadAsync(DateTime.UtcNow, CancellationToken.None);
+
+        var message = data!.Messages.Single(m => m.Id == 3001);
+        Assert.Equal(General, message.ChannelId);
+        Assert.Equal(message.SourceChannelId, Assert.Single(data.Typing, t => t.ChannelId == Thread).ChannelId);
+    }
+
     // A bot whose account is gone looks like anybody who left. It gives itself away by answering
     // commands within seconds, time after time; somebody who left and once wrote right after a
     // command stays a person, and so does the bot's twin that answered too rarely or too late.

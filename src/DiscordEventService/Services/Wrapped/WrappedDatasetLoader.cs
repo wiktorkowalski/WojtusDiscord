@@ -185,8 +185,8 @@ internal sealed partial class WrappedDatasetLoader(DiscordDbContext db, IOptions
                 .Where(t => t.GuildDiscordId == guildId)
                 .Select(t => new WrappedTyping(t.UserDiscordId, t.ChannelDiscordId, t.StartedAtUtc))
                 .ToListAsync(cancellationToken))
+            // The channel stays the thread itself: typing is matched to the channel a message was sent in.
             .Where(t => IsHuman(t.UserId) && Home(t.ChannelId) is not null)
-            .Select(t => t with { ChannelId = Home(t.ChannelId)!.Value })
             .ToList();
 
         // A row with unchanged content is an embed or attachment update, not somebody's edit.

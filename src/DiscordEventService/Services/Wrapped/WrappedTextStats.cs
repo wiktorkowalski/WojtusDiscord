@@ -764,7 +764,7 @@ internal sealed class WrappedTextStats
             tally.Messages,
             WrappedSlice.Share(tally.Messages, tally.Said),
             factions,
-            longest is null ? null : Clip(longest.Text.Xd!, 48),
+            longest?.Text.Xd,
             longest is null ? null : WrappedSlice.LocalStamp(longest.CreatedAtUtc));
     }
 

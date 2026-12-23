@@ -16,6 +16,7 @@ export interface StoryPlayerProps {
 
 const HOLD_MS = 220
 const SWIPE_PX = 48
+const MOVE_PX = 10
 
 // A tap on something that has its own job (a quiz tile, a link, the card) is not navigation.
 function isInteractive(target: EventTarget | null): boolean {
@@ -92,6 +93,13 @@ export function StoryPlayer({ slides, label, initialIndex = 0, autoPlay, onClose
     press.current = { x: event.clientX, y: event.clientY, timer }
   }
 
+  // A finger that moves is a swipe, however slow: it must not turn into a hold.
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const start = press.current
+    if (start === null || held) return
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_PX) window.clearTimeout(start.timer)
+  }
+
   const endPress = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const start = press.current
     if (start === null) return
@@ -148,6 +156,7 @@ export function StoryPlayer({ slides, label, initialIndex = 0, autoPlay, onClose
           data-wr-index={index}
           data-wr-slide={slide.id}
           onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
           onPointerUp={(event) => endPress(event, false)}
           onPointerCancel={(event) => endPress(event, true)}
           onPointerLeave={(event) => endPress(event, true)}

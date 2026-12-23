@@ -16,6 +16,16 @@ const queryClient = new QueryClient({
   },
 })
 
+// After a deploy an open page asks for a chunk of the old build. One reload gets the new one; the
+// stamp stops a loop when the chunk is really missing.
+const RELOAD_KEY = 'chunk-reload-at'
+const RELOAD_PAUSE_MS = 60_000
+window.addEventListener('vite:preloadError', () => {
+  if (Date.now() - Number(sessionStorage.getItem(RELOAD_KEY) ?? 0) < RELOAD_PAUSE_MS) return
+  sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+  window.location.reload()
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

@@ -138,7 +138,9 @@ internal sealed partial class WrappedSlice
         !message.IsDeleted
         && Data.IsPresentable(message.AuthorId)
         && !(Data.Channels.TryGetValue(message.SourceChannelId, out var channel) && channel.IsNsfw)
-        && !WrappedText.IsSensitive(message.Text.Folded);
+        && !WrappedText.IsSensitive(message.Text.Folded)
+        // The quote shows the raw message, and Folded leaves out spoilers, quoted lines and code.
+        && !WrappedText.IsSensitive(message.Content);
 
     public WrappedQuoteDto? Quote(WrappedMessage message)
     {
@@ -173,10 +175,10 @@ internal sealed partial class WrappedSlice
             ? [.. ReactionsByMessage[message.Id]]
             : Data.ReactionsByMessageId.TryGetValue(message.Id, out var list) ? list : [];
 
-    // Mentions, channel links and custom emotes as text a slide can show.
+    // Mentions, channel links and custom emotes as text a slide can show. A spoiler stays hidden.
     public string Render(string content)
     {
-        var text = UserMention().Replace(content, m =>
+        var text = UserMention().Replace(WrappedText.MaskSpoilers(content), m =>
             ulong.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
                 && Data.Users.TryGetValue(id, out var user) && !user.IsDeleted
                 ? "@" + user.DisplayName
