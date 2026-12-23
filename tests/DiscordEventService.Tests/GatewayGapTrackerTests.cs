@@ -16,10 +16,11 @@ public sealed class GatewayGapTrackerTests
         Tick(10, false);
         Tick(15, false);
         Assert.Equal(Start.AddSeconds(5), GapStartAt(16));
+        Assert.Equal(new GatewayGap(Start.AddSeconds(5), Start.AddSeconds(20)), Tick(20, true));
+        Assert.Null(Tick(25, true));
 
         // The first tick after the reconnect can come before the guild does.
-        Tick(20, true);
-        Assert.Equal(Start.AddSeconds(5), GapStartAt(21));
+        Assert.Equal(Start.AddSeconds(5), GapStartAt(26));
     }
 
     [Fact]
@@ -41,9 +42,10 @@ public sealed class GatewayGapTrackerTests
         Assert.Null(GapStartAt(0));
         Tick(0, false);
         Assert.Null(GapStartAt(1));
+        Assert.Null(Tick(5, true));
     }
 
-    private void Tick(int second, bool isConnected) => _gaps.Observe(Start.AddSeconds(second), isConnected);
+    private GatewayGap? Tick(int second, bool isConnected) => _gaps.Observe(Start.AddSeconds(second), isConnected);
 
     private DateTime? GapStartAt(int second) => _gaps.CurrentGapStart(Start.AddSeconds(second));
 }

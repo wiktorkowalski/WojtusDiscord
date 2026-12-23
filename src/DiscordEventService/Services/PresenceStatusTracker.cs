@@ -43,6 +43,8 @@ internal sealed class PresenceStatusTracker
 
             // GUILD_CREATE lists only who is online, and DSharpPlus keeps the old objects of the rest. An
             // object that was already read is such a rest: the member left while the gateway was down.
+            // Above 250 members Discord leaves such a member out of guild.Members too; this bot's guild
+            // is far below that.
             if (presence.ClientStatus is null)
                 SetStatus(presence, DiscordUserStatus.Offline);
             Observe(member.Id, presence);

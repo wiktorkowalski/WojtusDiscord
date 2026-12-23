@@ -131,18 +131,11 @@ internal sealed class SocketLifecycleHandler(
         {
             try
             {
+                // No quick-sync for a short gap, as at boot: the measured gap can be too short, and
+                // ReconnectBackfillBuffer covers the difference only on the backfill path.
                 var now = DateTime.UtcNow;
-                var gap = now - gaps.CurrentGapStart(now);
-                if (gap is null || gap < ReconnectGapThreshold)
-                {
-                    logger.LogInformation(
-                        "Guild {GuildId} is available again after a gap of {GapDuration:c}, running quick-sync only",
-                        e.Guild.Id, gap);
-                    await quickSyncService.SyncAsync(e.Guild.Id);
-                    return;
-                }
-
-                await EnqueueReconnectBackfillsAsync([e.Guild.Id], now - gap.Value, now, gap.Value);
+                var gapStart = gaps.CurrentGapStart(now) ?? now;
+                await EnqueueReconnectBackfillsAsync([e.Guild.Id], gapStart, now, now - gapStart);
                 await quickSyncService.SnapshotPresencesAsync(e.Guild.Id);
             }
             catch (Exception ex)

@@ -141,8 +141,9 @@ internal sealed class HealthCheckJob(
             .Where(d => d.StartedAtUtc > windowStart && d.EndedAtUtc != null
                 && d.Type != Data.Entities.Core.BotDowntimeType.GracefulShutdown
                 && d.Type != Data.Entities.Core.BotDowntimeType.Deploy
-                // #320: a DbUnreachable interval is an outage the process survived, not a restart.
-                && d.Type != Data.Entities.Core.BotDowntimeType.DbUnreachable)
+                // #320: these two are outages the process survived, not restarts.
+                && d.Type != Data.Entities.Core.BotDowntimeType.DbUnreachable
+                && d.Type != Data.Entities.Core.BotDowntimeType.GatewayDisconnect)
             .CountAsync(cancellationToken);
 
         BotMetrics.HealthCheckMeasured("crash_loop", recentRestarts, recentRestarts >= CrashLoopRestartThreshold);

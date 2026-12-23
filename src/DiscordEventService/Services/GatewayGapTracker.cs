@@ -1,5 +1,7 @@
 namespace DiscordEventService.Services;
 
+internal readonly record struct GatewayGap(DateTime StartedAtUtc, DateTime EndedAtUtc);
+
 // When the gateway was last down inside this process. DSharpPlus tells it by no event: SocketClosed is
 // never dispatched, and GuildDownloadCompleted comes once per process, not once per connect.
 internal sealed class GatewayGapTracker
@@ -17,24 +19,29 @@ internal sealed class GatewayGapTracker
 
     public void FinishBoot() => _isBootFinished = true;
 
-    public void Observe(DateTime nowUtc, bool isConnected)
+    // Returns the gap once, on the first connected tick after it.
+    public GatewayGap? Observe(DateTime nowUtc, bool isConnected)
     {
         lock (_gate)
         {
+            var wasDown = _lastDisconnectedUtc is not null
+                && (_lastConnectedUtc is null || _lastConnectedUtc < _lastDisconnectedUtc);
             if (isConnected)
             {
                 _lastConnectedUtc = nowUtc;
-                return;
+                // No start = the first connect of the process; the boot records that gap itself.
+                return wasDown && _gapStartUtc is { } start ? new GatewayGap(start, nowUtc) : null;
             }
 
-            // The first tick of a gap: the last connected tick is newer than the last disconnected one.
-            if (_lastDisconnectedUtc is null || _lastConnectedUtc > _lastDisconnectedUtc)
+            if (!wasDown)
                 _gapStartUtc = _lastConnectedUtc;
             _lastDisconnectedUtc = nowUtc;
+            return null;
         }
     }
 
-    // Null = the reconnect was too quick for a heartbeat tick to see it.
+    // Null = no heartbeat tick saw it. The real gap can be longer than the one here: DSharpPlus says
+    // "connected" until it notices the dead socket and gives up the resume, about 2 minutes at most.
     public DateTime? CurrentGapStart(DateTime nowUtc)
     {
         lock (_gate)
