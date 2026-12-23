@@ -8,7 +8,7 @@ The result goes into `meme_annotations` through the import endpoint (#369). A pr
 | Meme channel | `344854522704822282`, guild `341531063920754700` |
 | Run dir | `src/DiscordEventService/Data/meme-benchmark/opus-run/` (gitignored), below: `<run dir>` |
 | State file | `<run dir>/state.json`. Do not edit it by hand. It exists only in the main checkout, never in a worktree; `export` stops when it is missing. |
-| Writer key | `model_id = claude-code/claude-opus-5.6`, `prompt_version = v4`, no `reasoning_effort`. The 5,061 memes until 2026-10-25 have `claude-code/claude-opus-5.5`; search reads every writer. The key is the model that annotates: a newer Opus needs a new key here, in `validate_batch.py` and in `opus-annotation-prompt.md`. |
+| Writer key | `model_id = claude-code/claude-opus-5.6`, `prompt_version = v4`, no `reasoning_effort`. The 5,061 memes until 2026-10-25 have `claude-code/claude-opus-5.5`; search reads every writer. The key is the model that annotates: a newer Opus needs a new key here, in `validate_batch.py`, `opus-annotation-prompt.md`, `ANNOTATOR-TASK.md` and `.claude/skills/meme-catchup/SKILL.md`. |
 | Agent prompt | `tools/meme-eval/opus-annotation-prompt.md` |
 | Annotator task | `tools/meme-eval/ANNOTATOR-TASK.md` |
 | Scripts | `tools/meme-eval/opus_run.py`, `tools/meme-eval/validate_batch.py`, `tools/meme-eval/import_run.sh`, `tools/meme-eval/corpus_copy.sh` |
