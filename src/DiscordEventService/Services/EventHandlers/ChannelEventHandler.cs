@@ -1,6 +1,7 @@
 using DiscordEventService.Data.Entities.Events;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
+using DSharpPlus.Entities;
 using DSharpPlus.EventArgs;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,9 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
     IEventHandler<ChannelCreatedEventArgs>,
     IEventHandler<ChannelUpdatedEventArgs>,
     IEventHandler<ChannelDeletedEventArgs>,
-    IEventHandler<ChannelPinsUpdatedEventArgs>
+    IEventHandler<ChannelPinsUpdatedEventArgs>,
+    IEventHandler<VoiceChannelStatusUpdatedEventArgs>,
+    IEventHandler<VoiceChannelStartTimeUpdatedEventArgs>
 {
     public async Task HandleEventAsync(DiscordClient sender, ChannelCreatedEventArgs e)
     {
@@ -157,6 +160,44 @@ internal sealed class ChannelEventHandler(EventPipeline pipeline) :
                 await ctx.Db.SaveChangesAsync();
             });
     }
+
+    public Task HandleEventAsync(DiscordClient sender, VoiceChannelStatusUpdatedEventArgs e) =>
+        StoreVoiceChannelEventAsync(e, "VoiceChannelStatusUpdated", e.Guild, e.Channel, ChannelEventType.VoiceStatusUpdated,
+            // Discord removes a status with an empty text or with null.
+            row => row.VoiceStatus = string.IsNullOrEmpty(e.Status) ? null : e.Status);
+
+    public Task HandleEventAsync(DiscordClient sender, VoiceChannelStartTimeUpdatedEventArgs e) =>
+        StoreVoiceChannelEventAsync(e, "VoiceChannelStartTimeUpdated", e.Guild, e.Channel, ChannelEventType.VoiceStartTimeUpdated,
+            row => row.VoiceStartedAtUtc = e.StartTime?.UtcDateTime);
+
+    // DSharpPlus hands over null for a guild or a channel it has not cached, and then the id is only in gateway_frames.
+    private Task StoreVoiceChannelEventAsync<TEventArgs>(
+        TEventArgs e, string eventName, DiscordGuild? guild, DiscordChannel? channel,
+        ChannelEventType eventType, Action<ChannelEventEntity> setValue) where TEventArgs : class =>
+        pipeline.ExecuteAsync(e, eventName, nameof(ChannelEventHandler),
+            guild?.Id ?? 0, channel?.Id, null, async ctx =>
+            {
+                if (guild is null || channel is null)
+                {
+                    ctx.Logger.LogWarning("{EventName} for a channel that is not cached; see gateway_frames for its id", eventName);
+                    return;
+                }
+
+                var row = new ChannelEventEntity
+                {
+                    ChannelDiscordId = channel.Id,
+                    GuildDiscordId = guild.Id,
+                    ChannelType = (int)channel.Type,
+                    EventType = eventType,
+                    EventTimestampUtc = ctx.ReceivedAtUtc,
+                    ReceivedAtUtc = ctx.ReceivedAtUtc,
+                    RawEventJson = ctx.RawJson,
+                };
+                setValue(row);
+
+                ctx.Db.ChannelEvents.Add(row);
+                await ctx.Db.SaveChangesAsync();
+            });
 
     private static ChannelEventEntity BuildChannelCreatedEvent(ChannelCreatedEventArgs e, EventContext ctx) => new ChannelEventEntity
     {

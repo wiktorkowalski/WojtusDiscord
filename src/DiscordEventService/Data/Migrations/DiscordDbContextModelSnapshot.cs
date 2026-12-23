@@ -17,7 +17,7 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223184207_AddGatewayFrames";
+    public override string LastMigrationId => "20261223185045_AddVoiceChannelEvents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2670,6 +2670,14 @@ partial class DiscordDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("TopicBefore")
                     .HasColumnType("text")
                     .HasColumnName("topic_before");
+
+                b.Property<DateTime?>("VoiceStartedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("voice_started_at_utc");
+
+                b.Property<string>("VoiceStatus")
+                    .HasColumnType("text")
+                    .HasColumnName("voice_status");
 
                 b.HasKey("Id")
                     .HasName("pk_channel_events");
