@@ -49,7 +49,7 @@ public sealed class ChannelDispatchTests(PostgresFixture fixture) : IClassFixtur
 
         AssertJson($$"""
             {"RateLimitPerUser":{"Before":null,"After":10},"Bitrate":{"Before":64000,"After":96000},"UserLimit":{"Before":0,"After":5},
-             "PermissionOverwrites":{"Before":[],"After":[{"Id":{{RoleId}},"Type":0,"Allow":"1024","Deny":"2048"}]} }
+             "PermissionOverwrites":{"Before":[],"After":[{"Id":"{{RoleId}}","Type":0,"Allow":"1024","Deny":"2048"}]} }
             """, row.ChangesJson);
         Assert.Null(row.NameAfter);
     }
@@ -85,7 +85,7 @@ public sealed class ChannelDispatchTests(PostgresFixture fixture) : IClassFixtur
 
         var row = await _gateway.StoredAsync(db => db.GuildEvents.Where(g => g.EventType == GuildEventType.Updated));
 
-        AssertJson($$"""{"VerificationLevel":{"Before":0,"After":3},"SystemChannelId":{"Before":null,"After":{{TextChannelId}}} }""", row.ChangesJson);
+        AssertJson($$"""{"VerificationLevel":{"Before":0,"After":3},"SystemChannelId":{"Before":null,"After":"{{TextChannelId}}"} }""", row.ChangesJson);
     }
 
     [Fact]

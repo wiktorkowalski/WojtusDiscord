@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DiscordEventService.Infrastructure;
 using DSharpPlus.Entities;
 
 namespace DiscordEventService.Services;
@@ -8,11 +9,14 @@ namespace DiscordEventService.Services;
 // settings that have no column of their own.
 internal sealed class ChangeSet
 {
+    // Discord ids are text, as in Discord's own JSON: a JavaScript number cannot hold them.
+    private static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new SnowflakeJsonConverter() } };
+
     private readonly JsonObject _changes = [];
 
     public ChangeSet Add<T>(string name, T before, T after)
     {
-        var (old, current) = (JsonSerializer.SerializeToNode(before), JsonSerializer.SerializeToNode(after));
+        var (old, current) = (JsonSerializer.SerializeToNode(before, JsonOptions), JsonSerializer.SerializeToNode(after, JsonOptions));
         if (!JsonNode.DeepEquals(old, current))
             _changes[name] = new JsonObject { ["Before"] = old, ["After"] = current };
 

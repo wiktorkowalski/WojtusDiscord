@@ -60,9 +60,10 @@ public partial class AddChangeHistory : Migration
             table: "user_avatar_history",
             column: "user_id");
 
-        // The avatar history is open to the query role like user_name_history. An entry of action 192 (a voice
-        // channel status was set) holds the text a member wrote, so it follows the channel's visibility, as the
-        // status rows of channel_events do. Its target is the channel.
+        // The avatar history is open to the query role like user_name_history. An audit log entry now holds the
+        // channel it is about in its options (a deleted or pinned message, a moved member), so it follows that
+        // channel's visibility, as message_events and pin_events do. Action 192 (a voice channel status was set)
+        // also holds the text a member wrote, so it is visible only when it names a known visible channel.
         migrationBuilder.Sql("""
             DO $do$
             BEGIN
@@ -72,8 +73,11 @@ public partial class AddChangeHistory : Migration
                     ALTER TABLE audit_log_events ENABLE ROW LEVEL SECURITY;
                     DROP POLICY IF EXISTS query_sandbox_visible ON audit_log_events;
                     CREATE POLICY query_sandbox_visible ON audit_log_events FOR SELECT TO wojtus_query
-                        USING (action_type <> 192
-                               OR target_discord_id NOT IN (SELECT unnest(public.query_sandbox_hidden_channel_ids())));
+                        USING ((options_json->>'channel_id' IS NULL
+                                OR (options_json->>'channel_id')::bigint NOT IN (SELECT unnest(public.query_sandbox_hidden_channel_ids())))
+                               AND (action_type <> 192
+                                OR COALESCE((options_json->>'channel_id')::bigint, target_discord_id) IN (SELECT discord_id FROM public.channels
+                                    WHERE discord_id NOT IN (SELECT unnest(public.query_sandbox_hidden_channel_ids())))));
                 END IF;
             END
             $do$;
