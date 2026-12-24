@@ -37,14 +37,7 @@ internal sealed class MessagesBackfillJob(
             var threads = await ListGuildThreadsAsync(guild, channels, logger, cancellationToken);
 
             var textChannels = channels.Concat<DiscordChannel>(threads)
-                .Where(c => c.Type is DSharpPlus.Entities.DiscordChannelType.Text
-                         or DSharpPlus.Entities.DiscordChannelType.News
-                         // Each voice and stage channel has a text chat of its own.
-                         or DSharpPlus.Entities.DiscordChannelType.Voice
-                         or DSharpPlus.Entities.DiscordChannelType.Stage
-                         or DSharpPlus.Entities.DiscordChannelType.PublicThread
-                         or DSharpPlus.Entities.DiscordChannelType.PrivateThread
-                         or DSharpPlus.Entities.DiscordChannelType.NewsThread)
+                .Where(HasMessages)
                 .DistinctBy(c => c.Id)
                 .OrderBy(c => c.Id)
                 .ToList();

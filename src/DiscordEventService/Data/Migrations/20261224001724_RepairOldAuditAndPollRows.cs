@@ -14,7 +14,8 @@ public partial class RepairOldAuditAndPollRows : Migration
         // text of DSharpPlus's object is in raw_event_json. Each value goes where Discord puts it (AuditLogFrameParser):
         // the target of a permission overwrite (13, 14) is its channel, and a move (26), a disconnect (27) and
         // an invite (40) get no target. A value that the text does not hold stays out: DSharpPlus gives an
-        // empty object for most changes, and always 0 for the type change of an overwrite.
+        // empty object for most changes, and always 0 for the type change of an overwrite and for the limits of
+        // an invite. Its target of a deleted message (72) is the user who deleted it, not the author.
         migrationBuilder.Sql("""
             WITH old AS (
                 SELECT a.id, a.action_type, e.entry
@@ -26,11 +27,11 @@ public partial class RepairOldAuditAndPollRows : Migration
             repaired AS (
                 SELECT id,
                     CASE
-                        WHEN action_type IN (11, 24, 60, 62, 72, 110) THEN (entry->'target'->>'id')::bigint
+                        WHEN action_type IN (11, 24, 60, 62, 110) THEN (entry->'target'->>'id')::bigint
                         WHEN action_type IN (13, 14) THEN (entry->'channel'->>'id')::bigint
                     END AS target,
                     CASE
-                        WHEN action_type IN (13, 14) THEN jsonb_build_object(
+                        WHEN action_type IN (13, 14) AND entry->'target'->>'id' IS NOT NULL THEN jsonb_build_object(
                             'id', entry->'target'->>'id', 'type', entry->'target'->>'type')
                         WHEN action_type = 26 THEN jsonb_build_object(
                             'channel_id', entry->'channel'->>'id', 'count', entry->>'userCount')
@@ -38,15 +39,15 @@ public partial class RepairOldAuditAndPollRows : Migration
                         WHEN action_type = 72 THEN jsonb_build_object(
                             'channel_id', entry->'channel'->>'id', 'count', entry->>'messageCount')
                     END AS options,
-                    CASE action_type
+                    -- Only a change that has a value; without any, null and not an empty list.
+                    nullif(jsonb_path_query_array(jsonb_strip_nulls(CASE action_type
                         WHEN 24 THEN jsonb_build_array(
-                            jsonb_build_object('key', 'nick', 'new_value', entry->'nicknameChange'->'after'))
+                            jsonb_build_object('key', 'nick', 'old_value', entry->'nicknameChange'->'before',
+                                'new_value', entry->'nicknameChange'->'after'))
                         WHEN 40 THEN jsonb_build_array(
                             jsonb_build_object('key', 'code', 'new_value', entry->'codeChange'->'after'),
                             jsonb_build_object('key', 'channel_id', 'new_value', entry->'channelChange'->'after'->>'id'),
-                            jsonb_build_object('key', 'inviter_id', 'new_value', entry->'inviterChange'->'after'->>'id'),
-                            jsonb_build_object('key', 'max_uses', 'new_value', entry->'target'->'max_uses'),
-                            jsonb_build_object('key', 'max_age', 'new_value', entry->'target'->'max_age'),
+                            jsonb_build_object('key', 'inviter_id', 'new_value', nullif(entry->'inviterChange'->'after'->>'id', '0')),
                             jsonb_build_object('key', 'temporary', 'new_value', entry->'temporaryChange'->'after'))
                         WHEN 60 THEN jsonb_build_array(
                             jsonb_build_object('key', 'name', 'new_value', entry->'nameChange'->'after'))
@@ -60,7 +61,7 @@ public partial class RepairOldAuditAndPollRows : Migration
                             jsonb_build_object('key', 'locked', 'new_value', entry->'locked'->'after'),
                             jsonb_build_object('key', 'auto_archive_duration',
                                 'new_value', entry->'target'->'thread_metadata'->'auto_archive_duration'))
-                    END AS changes
+                    END), '$[*] ? (exists (@.old_value) || exists (@.new_value))'), '[]'::jsonb) AS changes
                 FROM old)
             UPDATE audit_log_events AS a
             SET target_discord_id = r.target, options_json = r.options, changes_json = r.changes

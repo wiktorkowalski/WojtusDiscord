@@ -14,7 +14,7 @@ namespace DiscordEventService.Tests;
 // All reads and writes are raw SQL: the EF model fits the newest schema only.
 public sealed class RepairOldAuditAndPollRowsMigrationTests
 {
-    // The id of an audit row is its action type, times ten for a row that must stay as it is.
+    // The id of an audit row starts with its action type. The last four must stay as they are.
     private const string SeedSql = """
         INSERT INTO audit_log_events (id, audit_log_discord_id, guild_discord_id, user_discord_id, action_type,
             target_discord_id, changes_json, options_json, event_timestamp_utc, received_at_utc, raw_event_json)
@@ -26,11 +26,16 @@ public sealed class RepairOldAuditAndPollRowsMigrationTests
             (24, 24, NULL, NULL, '{"auditLogEntry": {"id": 24, "muteChange": {}, "nicknameChange": {"after": "nick"}, "target": {"id": 7, "nick": "nick"}}}'),
             (26, 26, NULL, NULL, '{"auditLogEntry": {"id": 26, "channel": {"id": 1585450909591142400}, "userCount": 2}}'),
             (27, 27, NULL, NULL, '{"auditLogEntry": {"id": 27, "userCount": 1}}'),
-            (40, 40, NULL, NULL, '{"auditLogEntry": {"id": 40, "codeChange": {"after": "yJtaXwR"}, "maxAgeChange": {}, "maxUsesChange": {}, "usesChange": {}, "temporaryChange": {"after": false}, "channelChange": {"after": {"id": 1585450909591142400, "name": "kanał"}}, "inviterChange": {"after": {"id": 1509294271243485275}, "before": {"id": 0}}, "target": {"code": "yJtaXwR", "max_age": 3600, "max_uses": 3, "uses": 0}}}'),
+            (40, 40, NULL, NULL, '{"auditLogEntry": {"id": 40, "codeChange": {"after": "yJtaXwR"}, "maxAgeChange": {}, "maxUsesChange": {}, "usesChange": {}, "temporaryChange": {"after": false}, "channelChange": {"after": {"id": 1585450909591142400, "name": "kanał"}}, "inviterChange": {"after": {"id": 1509294271243485275}, "before": {"id": 0}}, "target": {"code": "yJtaXwR", "max_age": 0, "max_uses": 0, "uses": 0}}}'),
             (60, 60, NULL, NULL, '{"auditLogEntry": {"id": 60, "nameChange": {"after": "emotka"}, "target": {"id": 1585450951852957878, "name": "emotka"}}}'),
             (62, 62, NULL, NULL, '{"auditLogEntry": {"id": 62, "nameChange": {"before": "emotka"}, "target": {"id": 1585450951852957878}}}'),
-            (72, 72, NULL, NULL, '{"auditLogEntry": {"id": 72, "member": {"id": 7}, "channel": {"id": 1585450909591142400}, "messageCount": 1, "target": {"id": 7, "username": "ktoś"}}}'),
+            (72, 72, NULL, NULL, '{"auditLogEntry": {"id": 72, "member": {"id": 7}, "channel": {"id": 1585450909591142400}, "messageCount": 1, "target": {"id": 5, "username": "moderator"}}}'),
             (110, 110, NULL, NULL, '{"auditLogEntry": {"id": 110, "name": {"after": "wątek"}, "type": {}, "archived": {"after": false}, "locked": {"after": false}, "target": {"id": 1585450949642559541, "type": 11, "parent_id": 1585450908047904850, "thread_metadata": {"auto_archive_duration": 4320}}}}'),
+            (241, 24, NULL, NULL, '{"auditLogEntry": {"id": 241, "nicknameChange": {"before": "stary", "after": "nowy"}, "target": {"id": 7}}}'),
+            (242, 24, NULL, NULL, '{"auditLogEntry": {"id": 242, "nicknameChange": {"before": "stary"}, "target": {"id": 7}}}'),
+            (243, 24, NULL, NULL, '{"auditLogEntry": {"id": 243, "nicknameChange": {}, "timeoutChange": {}, "target": {"id": 7}}}'),
+            (141, 14, NULL, NULL, '{"auditLogEntry": {"id": 141, "channel": {"id": 1585450909591142400}}}'),
+            (401, 40, NULL, NULL, '{"auditLogEntry": {"id": 401, "codeChange": {"after": "abc"}, "inviterChange": {"after": {"id": 0}}, "target": {"max_age": 0}}}'),
             (400, 40, NULL, NULL, '{"error": "Serialization failed", "message": "...", "eventType": "GuildAuditLogCreated"}'),
             (600, 60, 9, '[{"key": "name", "new_value": "nowa"}]', '{"auditLogEntry": {"id": 600, "nameChange": {"after": "inna"}, "target": {"id": 8}}}'),
             (620, 62, NULL, NULL, NULL),
@@ -82,11 +87,15 @@ public sealed class RepairOldAuditAndPollRowsMigrationTests
               "26": [null, {"channel_id": "1585450909591142400", "count": "2"}, null],
               "27": [null, {"count": "1"}, null],
               "40": [null, null, [{"key": "code", "new_value": "yJtaXwR"}, {"key": "channel_id", "new_value": "1585450909591142400"},
-                {"key": "inviter_id", "new_value": "1509294271243485275"}, {"key": "max_uses", "new_value": 3},
-                {"key": "max_age", "new_value": 3600}, {"key": "temporary", "new_value": false}]],
+                {"key": "inviter_id", "new_value": "1509294271243485275"}, {"key": "temporary", "new_value": false}]],
               "60": ["1585450951852957878", null, [{"key": "name", "new_value": "emotka"}]],
               "62": ["1585450951852957878", null, [{"key": "name", "old_value": "emotka"}]],
-              "72": ["7", {"channel_id": "1585450909591142400", "count": "1"}, null],
+              "241": ["7", null, [{"key": "nick", "old_value": "stary", "new_value": "nowy"}]],
+              "242": ["7", null, [{"key": "nick", "old_value": "stary"}]],
+              "243": ["7", null, null],
+              "141": ["1585450909591142400", null, null],
+              "401": [null, null, [{"key": "code", "new_value": "abc"}]],
+              "72": [null, {"channel_id": "1585450909591142400", "count": "1"}, null],
               "110": ["1585450949642559541", null, [{"key": "name", "new_value": "wątek"}, {"key": "type", "new_value": 11},
                 {"key": "parent_id", "new_value": "1585450908047904850"}, {"key": "archived", "new_value": false},
                 {"key": "locked", "new_value": false}, {"key": "auto_archive_duration", "new_value": 4320}]],
