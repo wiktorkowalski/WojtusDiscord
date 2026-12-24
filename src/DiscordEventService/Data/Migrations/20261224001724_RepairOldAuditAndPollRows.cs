@@ -39,14 +39,15 @@ public partial class RepairOldAuditAndPollRows : Migration
                         WHEN action_type = 72 THEN jsonb_build_object(
                             'channel_id', entry->'channel'->>'id', 'count', entry->>'messageCount')
                     END AS options,
-                    -- Only a change that has a value; without any, null and not an empty list.
+                    -- Only a change that has a value; without any, null and not an empty list. For an object outside
+                    -- its cache DSharpPlus gives 0 as an id and as the type of a thread, which no thread has.
                     nullif(jsonb_path_query_array(jsonb_strip_nulls(CASE action_type
                         WHEN 24 THEN jsonb_build_array(
                             jsonb_build_object('key', 'nick', 'old_value', entry->'nicknameChange'->'before',
                                 'new_value', entry->'nicknameChange'->'after'))
                         WHEN 40 THEN jsonb_build_array(
                             jsonb_build_object('key', 'code', 'new_value', entry->'codeChange'->'after'),
-                            jsonb_build_object('key', 'channel_id', 'new_value', entry->'channelChange'->'after'->>'id'),
+                            jsonb_build_object('key', 'channel_id', 'new_value', nullif(entry->'channelChange'->'after'->>'id', '0')),
                             jsonb_build_object('key', 'inviter_id', 'new_value', nullif(entry->'inviterChange'->'after'->>'id', '0')),
                             jsonb_build_object('key', 'temporary', 'new_value', entry->'temporaryChange'->'after'))
                         WHEN 60 THEN jsonb_build_array(
@@ -55,7 +56,7 @@ public partial class RepairOldAuditAndPollRows : Migration
                             jsonb_build_object('key', 'name', 'old_value', entry->'nameChange'->'before'))
                         WHEN 110 THEN jsonb_build_array(
                             jsonb_build_object('key', 'name', 'new_value', entry->'name'->'after'),
-                            jsonb_build_object('key', 'type', 'new_value', entry->'target'->'type'),
+                            jsonb_build_object('key', 'type', 'new_value', nullif(entry->'target'->'type', '0'::jsonb)),
                             jsonb_build_object('key', 'parent_id', 'new_value', entry->'target'->>'parent_id'),
                             jsonb_build_object('key', 'archived', 'new_value', entry->'archived'->'after'),
                             jsonb_build_object('key', 'locked', 'new_value', entry->'locked'->'after'),
