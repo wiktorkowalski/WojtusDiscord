@@ -69,13 +69,15 @@ internal static class DiscordClientRegistration
         clientBuilder.ConfigureServices(services =>
         {
             addDiscordDbContext(services);
-            RecordingTransportService.Decorate(services, rootSp.GetRequiredService<GatewayFrameQueue>());
+            RecordingTransportService.Decorate(
+                services, rootSp.GetRequiredService<GatewayFrameQueue>(), rootSp.GetRequiredService<FrameDetails>());
 
             services.AddSingleton(environment);
             services.AddSingleton<EventPipeline>();
-            // One instance for both containers: they hold the last known statuses and the last gap.
+            // One instance for both containers: they hold the last known statuses, the last gap and the frame details.
             services.AddSingleton(_ => rootSp.GetRequiredService<PresenceStatusTracker>());
             services.AddSingleton(_ => rootSp.GetRequiredService<GatewayGapTracker>());
+            services.AddSingleton(_ => rootSp.GetRequiredService<FrameDetails>());
             services.AddCoreServices();
             // #222: MessageEventHandler's live meme-index hook reads the configured
             // meme channels; root-container option bindings aren't visible here.

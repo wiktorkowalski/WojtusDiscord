@@ -1,6 +1,7 @@
 using DiscordEventService.Data;
 using DiscordEventService.Data.Entities.Core;
 using DiscordEventService.Data.Entities.Events;
+using DiscordEventService.Services.GatewayFrames;
 using DSharpPlus;
 using DSharpPlus.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ internal sealed class BootQuickSyncService(
     IServiceScopeFactory scopeFactory,
     DiscordClient discordClient,
     PresenceStatusTracker presenceStatuses,
+    FrameDetails frameDetails,
     ILogger<BootQuickSyncService> logger)
 {
     // Per-channel recent-message fetch depth for the boot quick-sync.
@@ -248,7 +250,7 @@ internal sealed class BootQuickSyncService(
         var userResult = await userService.UpsertUserAsync(member);
         if (!userResult.IsSuccess) return null;
 
-        var activities = isOffline ? [] : ActivitySnapshot.FromAll(presence?.Activities);
+        var activities = isOffline ? [] : ActivitySnapshot.FromAll(presence?.Activities, frameDetails);
         db.PresenceEvents.Add(new PresenceEventEntity
         {
             UserDiscordId = member.Id,

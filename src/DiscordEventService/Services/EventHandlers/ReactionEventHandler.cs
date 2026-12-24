@@ -1,11 +1,12 @@
 using DiscordEventService.Data.Entities.Events;
+using DiscordEventService.Services.GatewayFrames;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
 using DSharpPlus.EventArgs;
 
 namespace DiscordEventService.Services.EventHandlers;
 
-internal sealed class ReactionEventHandler(EventPipeline pipeline) :
+internal sealed class ReactionEventHandler(EventPipeline pipeline, FrameDetails details) :
     IEventHandler<MessageReactionAddedEventArgs>,
     IEventHandler<MessageReactionRemovedEventArgs>,
     IEventHandler<MessageReactionsClearedEventArgs>,
@@ -14,6 +15,8 @@ internal sealed class ReactionEventHandler(EventPipeline pipeline) :
     public async Task HandleEventAsync(DiscordClient sender, MessageReactionAddedEventArgs e)
     {
         if (e.Guild is null) return;
+
+        var isBurst = details.TakeBurst(isAdded: true, e.Message.Id, e.User.Id, e.Emoji.Id, e.Emoji.Name ?? string.Empty);
 
         await pipeline.ExecuteAsync(e, "MessageReactionAdded", nameof(ReactionEventHandler),
             e.Guild.Id, e.Channel.Id, e.User.Id, async ctx =>
@@ -27,7 +30,7 @@ internal sealed class ReactionEventHandler(EventPipeline pipeline) :
                     EmoteDiscordId = e.Emoji.Id,
                     EmoteName = e.Emoji.Name ?? string.Empty,
                     IsAnimated = e.Emoji.IsAnimated,
-                    IsBurst = false,
+                    IsBurst = isBurst,
                     EventType = ReactionEventType.Added,
                     EventTimestampUtc = ctx.ReceivedAtUtc,
                     ReceivedAtUtc = ctx.ReceivedAtUtc,
@@ -43,6 +46,8 @@ internal sealed class ReactionEventHandler(EventPipeline pipeline) :
     {
         if (e.Guild is null) return;
 
+        var isBurst = details.TakeBurst(isAdded: false, e.Message.Id, e.User.Id, e.Emoji.Id, e.Emoji.Name ?? string.Empty);
+
         await pipeline.ExecuteAsync(e, "MessageReactionRemoved", nameof(ReactionEventHandler),
             e.Guild.Id, e.Channel.Id, e.User.Id, async ctx =>
             {
@@ -55,7 +60,7 @@ internal sealed class ReactionEventHandler(EventPipeline pipeline) :
                     EmoteDiscordId = e.Emoji.Id,
                     EmoteName = e.Emoji.Name ?? string.Empty,
                     IsAnimated = e.Emoji.IsAnimated,
-                    IsBurst = false,
+                    IsBurst = isBurst,
                     EventType = ReactionEventType.Removed,
                     EventTimestampUtc = ctx.ReceivedAtUtc,
                     ReceivedAtUtc = ctx.ReceivedAtUtc,

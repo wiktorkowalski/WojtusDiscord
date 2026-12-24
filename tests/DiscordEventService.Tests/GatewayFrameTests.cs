@@ -5,6 +5,7 @@ using DiscordEventService.Services.GatewayFrames;
 using DSharpPlus.Net.Gateway;
 using DSharpPlus.Net.Gateway.Compression;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,6 +16,7 @@ namespace DiscordEventService.Tests;
 public sealed class GatewayFrameTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>, IAsyncLifetime
 {
     private readonly RecordingLogger _log = new();
+    private readonly FrameDetails _details = new(new MemoryCache(new MemoryCacheOptions()), NullLogger<FrameDetails>.Instance);
     private readonly GatewayFrameQueue _queue = new(NullLogger<GatewayFrameQueue>.Instance);
 
     private ServiceProvider _services = null!;
@@ -35,7 +37,7 @@ public sealed class GatewayFrameTests(PostgresFixture fixture) : IClassFixture<P
     {
         const string Payload = """{ "guild_id":"1", "burst":true, "new_field":{"a":"\u0000ż"} }""";
         var frame = Dispatch("MESSAGE_REACTION_ADD", Payload, sequence: 7);
-        using var transport = new RecordingTransportService(new FakeTransport(frame), _queue);
+        using var transport = new RecordingTransportService(new FakeTransport(frame), _queue, _details);
 
         var read = await transport.ReadAsync();
         await StoreAllAsync();
@@ -45,6 +47,30 @@ public sealed class GatewayFrameTests(PostgresFixture fixture) : IClassFixture<P
         var stored = Assert.Single(await StoredAsync());
         Assert.Equal(("MESSAGE_REACTION_ADD", 1UL, 7, Payload),
             (stored.EventName, stored.GuildDiscordId, stored.Sequence, stored.PayloadJson));
+    }
+
+    // DSharpPlus gets the frame only after this read, so its handler can never be earlier than the values.
+    [Fact]
+    public async Task ReadAsync_KnowsTheTrackIdAndTheSuperReactionWhenItReturns()
+    {
+        const string Song = """{"type":2,"name":"Spotify","details":"Piosenka","sync_id":"track1","timestamps":{"start":1766484000123}}""";
+        const string Reaction = """{"guild_id":"1","message_id":"5","user_id":"12","burst":true,"emoji":{"id":null,"name":"👍"}}""";
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(1766484000123).UtcDateTime;
+
+        await ReadAsync(Dispatch("GUILD_CREATE", $$"""{"id":"1","presences":[{"user":{"id":"12"},"activities":[{{Song}}]}]}"""));
+        await ReadAsync(Dispatch("MESSAGE_REACTION_ADD", Reaction));
+
+        Assert.Equal("track1", _details.SpotifyTrackId(start, "Piosenka"));
+        Assert.Null(_details.SpotifyTrackId(start, "Inna"));
+        Assert.False(_details.TakeBurst(isAdded: false, 5, 12, 0, "👍"));
+        Assert.True(_details.TakeBurst(isAdded: true, 5, 12, 0, "👍"));
+        Assert.False(_details.TakeBurst(isAdded: true, 5, 12, 0, "👍"));
+
+        async Task ReadAsync(byte[] frame)
+        {
+            using var transport = new RecordingTransportService(new FakeTransport(frame), _queue, _details);
+            await transport.ReadAsync();
+        }
     }
 
     [Theory]
