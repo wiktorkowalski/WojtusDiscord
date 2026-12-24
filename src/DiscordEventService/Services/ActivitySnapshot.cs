@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DiscordEventService.Data.Entities.Core;
+using DiscordEventService.Services.GatewayFrames;
 using DSharpPlus.Entities;
 
 namespace DiscordEventService.Services;
@@ -42,11 +43,12 @@ internal sealed record ActivitySnapshot
     public IReadOnlyList<string>? Buttons { get; init; }
     public string? EmojiId { get; init; }
     public string? EmojiName { get; init; }
+    public string? SpotifyTrackId { get; init; }
 
     private bool IsSpotify => Type == (int)DiscordActivityType.ListeningTo && Name == SpotifyName;
 
-    public static List<ActivitySnapshot> FromAll(IReadOnlyList<DiscordActivity>? activities) =>
-        [.. (activities ?? []).Select(From)];
+    public static List<ActivitySnapshot> FromAll(IReadOnlyList<DiscordActivity>? activities, FrameDetails details) =>
+        [.. (activities ?? []).Select(a => From(a, details))];
 
     public static string? Serialize(List<ActivitySnapshot> activities) =>
         activities.Count == 0 ? null : JsonSerializer.Serialize(activities, JsonOptions);
@@ -79,6 +81,8 @@ internal sealed record ActivitySnapshot
 
         // Spotify puts the song in details, the artists in state and the album in the image text.
         row.SpotifySongTitle = Clean(Details, ShortText);
+        // The row is the same song, so an id that is known stays.
+        row.SpotifyTrackId = SpotifyTrackId ?? row.SpotifyTrackId;
         row.SpotifyArtistsJson = State is null ? null : JsonSerializer.Serialize(State.Split(SpotifyArtistSeparator));
         row.SpotifyAlbumTitle = LargeImageText;
         row.SpotifyAlbumArtUrl = LargeImageUrl;
@@ -86,7 +90,7 @@ internal sealed record ActivitySnapshot
         row.SpotifyTrackEndUtc = EndsAtUtc;
     }
 
-    private static ActivitySnapshot From(DiscordActivity activity)
+    private static ActivitySnapshot From(DiscordActivity activity, FrameDetails details)
     {
         var rich = activity.RichPresence;
         var custom = activity.CustomStatus;
@@ -109,7 +113,10 @@ internal sealed record ActivitySnapshot
             PartyMaxSize = (int?)rich?.MaximumPartySize,
             Buttons = rich?.Buttons?.Select(b => Clean(b, ShortText) ?? string.Empty).ToList(),
             EmojiId = custom?.Emoji is { Id: not 0 } emoji ? FormatId(emoji.Id) : null,
-            EmojiName = Clean(custom?.Emoji?.Name, ShortText)
+            EmojiName = Clean(custom?.Emoji?.Name, ShortText),
+            SpotifyTrackId = rich is { StartTimestamp: { } start, Details: { } song }
+                ? Clean(details.SpotifyTrackId(start.UtcDateTime, song), ShortText)
+                : null
         };
     }
 

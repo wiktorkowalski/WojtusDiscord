@@ -87,6 +87,8 @@ public sealed class LogEventCounterTests
         rootServices.AddLogging();
         rootServices.AddSingleton(lifetime ?? new TestLifetime());
         rootServices.AddSingleton<GatewayFrameQueue>();
+        rootServices.AddMemoryCache();
+        rootServices.AddSingleton<FrameDetails>();
         rootServices.AddDiscordClient(configuration, new TestHostEnvironment(), _ => { });
 
         // Not disposed: disposing a client that never connected throws inside DSharpPlus.

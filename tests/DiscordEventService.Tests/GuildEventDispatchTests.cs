@@ -133,12 +133,12 @@ public sealed class GuildEventDispatchTests : IAsyncLifetime
              "member":{"user":{"id":"12","username":"ola","discriminator":"0"},"roles":[],"joined_at":"2026-01-02T00:00:00Z"} }
             """);
         var added = await _gateway.StoredAsync(db => db.ReactionEvents.Where(r => r.EventType == ReactionEventType.Added));
-        Assert.Equal((500UL, TextChannelId, MemberId, (ulong?)EmojiId, "wojak"),
-            (added.MessageDiscordId, added.ChannelDiscordId, added.UserDiscordId, added.EmoteDiscordId, added.EmoteName));
+        Assert.Equal((500UL, TextChannelId, MemberId, (ulong?)EmojiId, "wojak", true),
+            (added.MessageDiscordId, added.ChannelDiscordId, added.UserDiscordId, added.EmoteDiscordId, added.EmoteName, added.IsBurst));
 
         await _gateway.SendAsync("MESSAGE_REACTION_REMOVE", $$"""{ {{head}},"user_id":"12","burst":false,"type":0,"emoji":{"id":null,"name":"👍"} }""");
         await _gateway.StoredAsync(db => db.ReactionEvents.Where(r =>
-            r.EventType == ReactionEventType.Removed && r.EmoteName == "👍" && r.EmoteDiscordId == 0 && r.UserDiscordId == MemberId));
+            r.EventType == ReactionEventType.Removed && r.EmoteName == "👍" && r.EmoteDiscordId == 0 && r.UserDiscordId == MemberId && !r.IsBurst));
 
         await _gateway.SendAsync("MESSAGE_REACTION_REMOVE_EMOJI", $$"""{ {{head}},{{custom}} }""");
         await _gateway.StoredAsync(db => db.ReactionEvents.Where(r => r.EventType == ReactionEventType.EmojiCleared && r.EmoteDiscordId == EmojiId));
@@ -291,7 +291,7 @@ public sealed class GuildEventDispatchTests : IAsyncLifetime
                "assets":{"large_image":"spotify:img","large_text":"Płyta"} }]}
             """);
         await _gateway.StoredAsync(db => db.Activities.Where(a => a.Name == "Factorio" && a.Details == "fabryka" && a.State == "solo" && a.IsActive));
-        await _gateway.StoredAsync(db => db.Activities.Where(a => a.SpotifySongTitle == "Piosenka" && a.IsActive));
+        await _gateway.StoredAsync(db => db.Activities.Where(a => a.SpotifySongTitle == "Piosenka" && a.SpotifyTrackId == "track1" && a.IsActive));
 
         await _gateway.SendAsync("PRESENCE_UPDATE", """
             {"guild_id":"1","user":{"id":"12"},"status":"offline","client_status":{},"activities":[]}

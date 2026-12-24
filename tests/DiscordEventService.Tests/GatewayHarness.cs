@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 using System.Text.Json.Nodes;
 using DiscordEventService.Data;
 using DiscordEventService.Infrastructure;
@@ -65,6 +66,7 @@ internal sealed class GatewayHarness : IAsyncDisposable
         services.AddSingleton<PresenceStatusTracker>();
         services.AddSingleton<GatewayGapTracker>();
         services.AddSingleton<GatewayFrameQueue>();
+        services.AddSingleton<FrameDetails>();
         services.AddSingleton<IBackgroundJobClient>(new NoJobs());
         services.AddSingleton(sp => SchemaCatalog.Build(
             sp.CreateScope().ServiceProvider.GetRequiredService<DiscordDbContext>().Model));
@@ -106,6 +108,7 @@ internal sealed class GatewayHarness : IAsyncDisposable
     public async Task SendAsync(string eventName, string data)
     {
         var frame = $$"""{"op":0,"s":{{++_sequence}},"t":"{{eventName}}","d":{{data}}}""";
+        _root.GetRequiredService<FrameDetails>().Record(Encoding.UTF8.GetBytes(frame)); // RecordingTransportService
         var payload = JsonConvert.DeserializeObject(frame, Dispatch.GetParameters()[0].ParameterType);
         await (Task)Dispatch.Invoke(_client, [payload])!;
     }

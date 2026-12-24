@@ -3,6 +3,7 @@ using System.Text.Json;
 using DiscordEventService.Data;
 using DiscordEventService.Data.Entities.Events;
 using DiscordEventService.Services;
+using DiscordEventService.Services.GatewayFrames;
 using DiscordEventService.Services.EventHandlers;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
@@ -47,6 +48,8 @@ public sealed class PresenceUpdateTests(PostgresFixture fixture) : IClassFixture
                 services.AddScoped<UserService>();
                 services.AddSingleton<EventPipeline>();
                 services.AddSingleton<PresenceStatusTracker>();
+                services.AddMemoryCache();
+                services.AddSingleton<FrameDetails>();
             })
             .ConfigureEventHandlers(b => b.AddEventHandlers<PresenceEventHandler>(ServiceLifetime.Scoped))
             .Build();

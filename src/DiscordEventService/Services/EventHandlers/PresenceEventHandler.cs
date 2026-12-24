@@ -1,4 +1,5 @@
 using DiscordEventService.Data.Entities.Events;
+using DiscordEventService.Services.GatewayFrames;
 using DiscordEventService.Services.Pipeline;
 using DSharpPlus;
 using DSharpPlus.Entities;
@@ -7,13 +8,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DiscordEventService.Services.EventHandlers;
 
-internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatusTracker statuses) :
+internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatusTracker statuses, FrameDetails details) :
     IEventHandler<PresenceUpdatedEventArgs>
 {
     public async Task HandleEventAsync(DiscordClient sender, PresenceUpdatedEventArgs args)
     {
         // Before the first await: DSharpPlus changes the same presence object on the next event.
-        var change = PresenceChange.From(args, statuses);
+        var change = PresenceChange.From(args, statuses, details);
 
         await pipeline.ExecuteAsync(BuildRawEventDto(change), "PresenceUpdated", nameof(PresenceEventHandler),
             change.GuildId, null, change.User.Id, async ctx =>
@@ -106,7 +107,7 @@ internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatu
     {
         public bool IsOffline => Status == (int)DiscordUserStatus.Offline;
 
-        public static PresenceChange From(PresenceUpdatedEventArgs args, PresenceStatusTracker statuses)
+        public static PresenceChange From(PresenceUpdatedEventArgs args, PresenceStatusTracker statuses, FrameDetails details)
         {
             // User is null for a user that is not in the cache.
             var user = args.User ?? args.UserAfter;
@@ -116,8 +117,8 @@ internal sealed class PresenceEventHandler(EventPipeline pipeline, PresenceStatu
                 args.PresenceAfter?.Guild?.Id ?? args.PresenceBefore?.Guild?.Id ?? 0,
                 (int)(args.PresenceAfter?.Status ?? DiscordUserStatus.Offline),
                 before, after,
-                args.PresenceBefore is null ? null : ActivitySnapshot.FromAll(args.PresenceBefore.Activities),
-                ActivitySnapshot.FromAll(args.PresenceAfter?.Activities));
+                args.PresenceBefore is null ? null : ActivitySnapshot.FromAll(args.PresenceBefore.Activities, details),
+                ActivitySnapshot.FromAll(args.PresenceAfter?.Activities, details));
         }
     }
 }
