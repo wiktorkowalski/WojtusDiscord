@@ -29,6 +29,16 @@ internal abstract class BackfillJobBase
 
     protected Task SaveProgressAsync(DiscordDbContext db, BackfillCheckpointEntity checkpoint, CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 
+    // Each voice and stage channel has a text chat of its own.
+    protected static bool HasMessages(DSharpPlus.Entities.DiscordChannel channel) => channel.Type
+        is DSharpPlus.Entities.DiscordChannelType.Text
+        or DSharpPlus.Entities.DiscordChannelType.News
+        or DSharpPlus.Entities.DiscordChannelType.Voice
+        or DSharpPlus.Entities.DiscordChannelType.Stage
+        or DSharpPlus.Entities.DiscordChannelType.PublicThread
+        or DSharpPlus.Entities.DiscordChannelType.PrivateThread
+        or DSharpPlus.Entities.DiscordChannelType.NewsThread;
+
     // Fetches one REST batch of messages scrolling backwards from beforeId. Returns the
     // batch, or a non-null failure reason when the channel is unreadable (no permission /
     // deleted) and the per-channel loop should stop.

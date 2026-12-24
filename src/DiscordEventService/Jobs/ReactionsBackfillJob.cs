@@ -37,11 +37,7 @@ internal sealed class ReactionsBackfillJob(
             var threads = await ListGuildThreadsAsync(guild, channels, logger, cancellationToken);
 
             var textChannels = channels.Concat<DiscordChannel>(threads)
-                .Where(c => c.Type is DiscordChannelType.Text
-                         or DiscordChannelType.News
-                         or DiscordChannelType.PublicThread
-                         or DiscordChannelType.PrivateThread
-                         or DiscordChannelType.NewsThread)
+                .Where(HasMessages)
                 .DistinctBy(c => c.Id)
                 .OrderBy(c => c.Id)
                 .ToList();
