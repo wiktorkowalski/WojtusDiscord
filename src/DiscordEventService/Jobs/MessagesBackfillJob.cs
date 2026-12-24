@@ -39,6 +39,9 @@ internal sealed class MessagesBackfillJob(
             var textChannels = channels.Concat<DiscordChannel>(threads)
                 .Where(c => c.Type is DSharpPlus.Entities.DiscordChannelType.Text
                          or DSharpPlus.Entities.DiscordChannelType.News
+                         // Each voice and stage channel has a text chat of its own.
+                         or DSharpPlus.Entities.DiscordChannelType.Voice
+                         or DSharpPlus.Entities.DiscordChannelType.Stage
                          or DSharpPlus.Entities.DiscordChannelType.PublicThread
                          or DSharpPlus.Entities.DiscordChannelType.PrivateThread
                          or DSharpPlus.Entities.DiscordChannelType.NewsThread)
@@ -78,6 +81,7 @@ internal sealed class MessagesBackfillJob(
         var hasMore = true;
         var batchNum = 0;
         var totalInserted = 0;
+        var totalCompleted = 0;
         var exitReason = "unknown";
 
         while (hasMore)
@@ -119,6 +123,10 @@ internal sealed class MessagesBackfillJob(
                         checkpoint.ProcessedCount++;
                         totalInserted++;
                     }
+                    else if (await FillMissingDetailsAsync(db, message, cancellationToken))
+                    {
+                        totalCompleted++;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -147,8 +155,8 @@ internal sealed class MessagesBackfillJob(
         }
 
         logger.LogInformation(
-            "Channel {ChannelName} ({ChannelId}) done after {BatchCount} batches: inserted {InsertedCount} messages, stopped because {ExitReason}, cursor at {BeforeId}",
-            channel.Name, channel.Id, batchNum, totalInserted, exitReason, beforeId);
+            "Channel {ChannelName} ({ChannelId}) done after {BatchCount} batches: inserted {InsertedCount} messages, filled the details of {CompletedCount}, stopped because {ExitReason}, cursor at {BeforeId}",
+            channel.Name, channel.Id, batchNum, totalInserted, totalCompleted, exitReason, beforeId);
     }
 
     private async Task<bool> TryInsertBackfilledMessageAsync(
@@ -202,6 +210,24 @@ internal sealed class MessagesBackfillJob(
         db.MessageEvents.Add(BuildBackfilledMessageEvent(message, channel, guildEntity, attachmentsJson, embedsJson));
 
         return true;
+    }
+
+    // For a row stored before the type, stickers, poll and forward had a column: only these four, and only
+    // where they are null. An edit made since then belongs to the live handler, which also keeps its history.
+    internal static async Task<bool> FillMissingDetailsAsync(
+        DiscordDbContext db, DiscordMessage message, CancellationToken cancellationToken)
+    {
+        var details = MessageDetails.Of(message);
+        if (details.Type is null)
+            return false;
+
+        return await db.Messages
+            .Where(m => m.DiscordId == message.Id && m.Type == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Type, details.Type)
+                .SetProperty(m => m.StickersJson, m => m.StickersJson ?? details.StickersJson)
+                .SetProperty(m => m.PollJson, m => m.PollJson ?? details.PollJson)
+                .SetProperty(m => m.ForwardJson, m => m.ForwardJson ?? details.ForwardJson), cancellationToken) > 0;
     }
 
     private static MessageEventEntity BuildBackfilledMessageEvent(
