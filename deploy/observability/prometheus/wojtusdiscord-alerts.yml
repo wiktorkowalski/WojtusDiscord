@@ -279,7 +279,7 @@ groups:
           service: wojtusdiscord
         annotations:
           summary: "Meme search p95 is {{ $value | humanizeDuration }}"
-          description: "More than 5% of at least 20 searches in one hour took longer than 1 s. Normal is 0.05 to 0.6 s, which reads as a p95 of at most 0.75 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table). Above 1 s for queries of common words is the speed before PR #540: check that the search still uses its indexes and parallel workers."
+          description: "More than 5% of at least 20 searches in one hour took longer than 1 s. Normal is 0.05 to 0.6 s, which reads as a p95 of at most 0.75 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table). Above 1 s for queries of common words is the speed before PR #540: check that the search still uses its indexes and parallel workers. Several searches at once can also do this: a search that gets no parallel workers takes up to about 1.4 s."
 
       # Any failed write. The alert stays for 15 minutes after the last one.
       - alert: WojtusMemeSearchLogWriteFailed
