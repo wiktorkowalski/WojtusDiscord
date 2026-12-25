@@ -140,6 +140,25 @@ public sealed class MemeSearchServiceTests(PostgresFixture fixture) : IClassFixt
         Assert.InRange(hit.TrigramSimilarity, 0.4, 0.6);
     }
 
+    // The search changes planner settings for its own transaction. The connection goes back to the
+    // pool, so a setting that outlives the search would change the plans of unrelated queries.
+    [Fact]
+    public async Task SearchAsync_PlannerSettings_DoNotOutliveTheSearch()
+    {
+        await SeedIndexedMemeAsync(33UL, 1203UL, descriptionPl: "Pies", ocrText: "", tags: ["pies"]);
+        await using var db = NewContext();
+        await db.Database.OpenConnectionAsync();
+        var before = await ReadPlannerSettingsAsync(db);
+        var log = MemeSearchTestServices.NewLogWriter(fixture.ConnectionString);
+
+        var hits = await new MemeSearchService(db, log)
+            .SearchAsync(GuildDiscordId, "pies", MemeSearchService.DefaultLimit, MemeSearchTestServices.AnyCaller, CancellationToken.None);
+        await log.LastWrite;
+
+        Assert.Single(hits);
+        Assert.Equal(before, await ReadPlannerSettingsAsync(db));
+    }
+
     [Fact]
     public async Task SearchAsync_RowOnSoftDeletedMessage_IsExcluded()
     {
@@ -684,6 +703,14 @@ public sealed class MemeSearchServiceTests(PostgresFixture fixture) : IClassFixt
         await log.LastWrite;
         return page;
     }
+
+    // Raw SQL: session settings are not in the EF model.
+    private static Task<string> ReadPlannerSettingsAsync(DiscordDbContext db) =>
+        db.Database.SqlQuery<string>($"""
+            SELECT concat_ws(',', current_setting('enable_seqscan'), current_setting('cpu_operator_cost'),
+                             current_setting('max_parallel_workers_per_gather'), current_setting('min_parallel_table_scan_size'),
+                             current_setting('parallel_setup_cost'), current_setting('jit')) AS "Value"
+            """).SingleAsync();
 
     private async Task<List<MemeSearchLogEntity>> ReadSearchLogAsync()
     {

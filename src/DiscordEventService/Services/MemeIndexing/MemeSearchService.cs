@@ -48,6 +48,11 @@ public sealed class MemeSearchService(DiscordDbContext db, MemeSearchLogWriter s
     // inflections (postgres ~ postgresie) still match without false positives.
     private const double TrigramThreshold = 0.4;
 
+    // Planner settings of the search transaction, see QueryAsync. The cost is 100 times the Postgres
+    // default (0.0025): high enough that the planner sees word_similarity as worth sharing out.
+    private const double PlannerOperatorCost = 0.25;
+    private const int MaxParallelWorkers = 4;
+
     // Hex characters of the stop-list hash kept as its marker: enough to tell two lists apart.
     private const int StopListVersionLength = 12;
 
@@ -169,74 +174,98 @@ public sealed class MemeSearchService(DiscordDbContext db, MemeSearchLogWriter s
         // and the dashboard tester (#395): the winning annotation and the two parts of its score.
         // image_kind and templates are for the tester only. Nothing in the ranking reads them.
         //
-        // part computes ts_rank and word_similarity once per row (#401): Postgres does not share a
-        // repeated expression, and score, ts_rank and trigram_similarity each read both. OFFSET 0
-        // keeps the planner from pulling the subquery up, which would copy the calls back in.
+        // word_similarity is nearly the whole cost of a search: about 0.09 ms per annotation on prod.
+        // So scored computes both score parts once per matching annotation and nothing else. They sit
+        // in the select list of a plain table scan because only there can parallel workers compute
+        // them: a LATERAL subquery that reads columns of a runs above the Gather, in one process.
+        // MATERIALIZED keeps the expressions from being copied into the outer query. page picks the
+        // attachments, and the wide columns are read only for the rows of that page.
         var rows = db.Database.SqlQuery<MemeSearchRow>($"""
-            SELECT channel_discord_id,
-                   message_discord_id,
-                   attachment_discord_id,
-                   file_name,
-                   description_pl,
-                   description_en,
-                   tags,
-                   image_kind,
-                   templates,
-                   message_created_at_utc,
-                   score,
-                   model_id,
-                   prompt_version,
-                   ts_rank,
-                   trigram_similarity,
-                   count(*) OVER () AS total_count
-            FROM (
-                SELECT DISTINCT ON (m.attachment_discord_id)
-                       m.channel_discord_id,
-                       m.message_discord_id,
-                       m.attachment_discord_id,
-                       m.file_name,
-                       a.description_pl,
-                       a.description_en,
-                       a.tags,
-                       a.image_kind,
-                       a.templates,
-                       msg.created_at_utc AS message_created_at_utc,
-                       (part.ts_rank + {TrigramWeight} * part.trigram_similarity)::float8 AS score,
+            WITH scored AS MATERIALIZED (
+                SELECT a.id,
+                       a.meme_index_id,
+                       a.indexed_at_utc,
                        a.model_id,
                        a.prompt_version,
-                       part.ts_rank::float8 AS ts_rank,
-                       part.trigram_similarity::float8 AS trigram_similarity
+                       ts_rank(a.search_vector, to_tsquery('simple', public.f_unaccent({rankQuery}))) AS ts_rank,
+                       word_similarity(public.f_unaccent({query}), a.search_text) AS trigram_similarity
                 FROM meme_annotations AS a
-                JOIN meme_index AS m ON m.id = a.meme_index_id
-                JOIN messages AS msg ON msg.id = m.message_id
-                CROSS JOIN LATERAL (
-                    SELECT ts_rank(a.search_vector, to_tsquery('simple', public.f_unaccent({rankQuery}))) AS ts_rank,
-                           word_similarity(public.f_unaccent({query}), a.search_text) AS trigram_similarity
-                    OFFSET 0
-                ) AS part
-                WHERE m.guild_discord_id = {guild}
-                  AND m.status = {indexed}
-                  AND NOT msg.is_deleted
-                  AND (a.search_vector @@ to_tsquery('simple', public.f_unaccent({filterQuery}))
-                       OR public.f_unaccent({query}) <% a.search_text)
-                ORDER BY m.attachment_discord_id, score DESC, a.indexed_at_utc DESC, a.model_id, a.prompt_version
-            ) AS best
-            ORDER BY score DESC, message_created_at_utc DESC, attachment_discord_id
-            LIMIT {limit} OFFSET {offset}
+                WHERE a.search_vector @@ to_tsquery('simple', public.f_unaccent({filterQuery}))
+                   OR public.f_unaccent({query}) <% a.search_text
+            ),
+            page AS (
+                SELECT best.*,
+                       count(*) OVER () AS total_count
+                FROM (
+                    SELECT DISTINCT ON (m.attachment_discord_id)
+                           m.id AS meme_index_id,
+                           m.attachment_discord_id,
+                           msg.created_at_utc AS message_created_at_utc,
+                           s.id AS annotation_id,
+                           (s.ts_rank + {TrigramWeight} * s.trigram_similarity)::float8 AS score,
+                           s.ts_rank::float8 AS ts_rank,
+                           s.trigram_similarity::float8 AS trigram_similarity
+                    FROM scored AS s
+                    JOIN meme_index AS m ON m.id = s.meme_index_id
+                    JOIN messages AS msg ON msg.id = m.message_id
+                    WHERE m.guild_discord_id = {guild}
+                      AND m.status = {indexed}
+                      AND NOT msg.is_deleted
+                    ORDER BY m.attachment_discord_id, score DESC, s.indexed_at_utc DESC, s.model_id, s.prompt_version
+                ) AS best
+                ORDER BY score DESC, message_created_at_utc DESC, attachment_discord_id
+                LIMIT {limit} OFFSET {offset}
+            )
+            SELECT m.channel_discord_id,
+                   m.message_discord_id,
+                   m.attachment_discord_id,
+                   m.file_name,
+                   a.description_pl,
+                   a.description_en,
+                   a.tags,
+                   a.image_kind,
+                   a.templates,
+                   page.message_created_at_utc,
+                   page.score,
+                   a.model_id,
+                   a.prompt_version,
+                   page.ts_rank,
+                   page.trigram_similarity,
+                   page.total_count
+            FROM page
+            JOIN meme_index AS m ON m.id = page.meme_index_id
+            JOIN meme_annotations AS a ON a.id = page.annotation_id
+            ORDER BY page.score DESC, page.message_created_at_utc DESC, page.attachment_discord_id
+            
             """);
 
         // The trigram half of the filter is the <% operator, not word_similarity(…) >= threshold
         // (#401): only the operator can use the gin_trgm_ops index, so only then can the planner
         // take a BitmapOr over both GIN indexes instead of a scan of every annotation. <% reads its
-        // threshold from pg_trgm.word_similarity_threshold (default 0.6). set_config with
-        // is_local = true keeps that setting inside this transaction, away from the next user of
-        // the pooled connection. ExecutionStrategy is required because EnableRetryOnFailure is
-        // configured on the DbContext.
+        // threshold from pg_trgm.word_similarity_threshold (default 0.6).
+        //
+        // The other settings correct the planner, which takes <% for as cheap as an integer compare
+        // and so scanned every annotation in one process. With them it uses the indexes and up to
+        // four workers. They change the plan only, never the result. Kept here and not in a
+        // migration (ALTER FUNCTION … COST): pg_dump leaves out changes to extension functions,
+        // so a restored database would be slow again.
+        //
+        // set_config with is_local = true keeps every setting inside this transaction, away from the
+        // next user of the pooled connection. ExecutionStrategy is required because
+        // EnableRetryOnFailure is configured on the DbContext.
         return db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await db.Database.ExecuteSqlAsync(
-                $"SELECT set_config('pg_trgm.word_similarity_threshold', {TrigramThreshold}::text, true)", ct);
+                $"""
+                SELECT set_config('pg_trgm.word_similarity_threshold', {TrigramThreshold}::text, true),
+                       set_config('enable_seqscan', 'off', true),
+                       set_config('cpu_operator_cost', {PlannerOperatorCost}::text, true),
+                       set_config('max_parallel_workers_per_gather', {MaxParallelWorkers}::text, true),
+                       set_config('min_parallel_table_scan_size', '0', true),
+                       set_config('parallel_setup_cost', '0', true),
+                       set_config('jit', 'off', true)
+                """, ct);
             var result = await rows.ToListAsync(ct);
             await transaction.CommitAsync(ct);
             return result;
