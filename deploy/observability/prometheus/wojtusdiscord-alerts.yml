@@ -261,18 +261,17 @@ groups:
           summary: "Conversation cost cap {{ $labels.cap }} was crossed"
           description: "The bot's own cost-cap alert fired in the last hour. Read the usage_alerts table and decide whether to keep the assistant on."
 
-      # p95 above 2.5 s, at least 20 searches in one hour. Buckets step 0.25 s from 0.5 to 2 s, then
-      # 2.5 and 3 s (PR #420): searches of 1.5 to 1.9 s read as a p95 of at most 2 s, and 2.5 s is a
-      # bucket bound, so the rule says 'more than 5% took longer than 2.5 s'.
-      # Why not the mean (the rule until 2026-10-07: mean > 3 s, 10 searches): 24 searches of 1.66 s
-      # and 6 of 4 s have a mean of 2.13 s and a p95 of 3.75 s. The mean is silent until every search
-      # takes twice its time.
-      # Why 20 searches: with 20 or more, one slow search is at most 5% and does not move the p95
-      # (19 of 1.7 s and 1 of 6 s read 1.75 s). With 10 the p95 is the slowest search.
+      # p95 above 1 s, at least 20 searches in one hour. Normal searches take 0.05 to 0.6 s (PR #540) and
+      # read as a p95 of at most 0.75 s, the end of their bucket. 1 s is a bucket bound, so the rule says
+      # 'more than 5% took longer than 1 s'. The threshold was 2.5 s until 2026-12-25: a return to the old
+      # 1.2 to 1.6 s would stay silent there.
+      # Why not the mean: 24 searches of 0.25 s and 6 of 1.6 s have a mean of 0.52 s and a p95 of 1.69 s.
+      # Why 20 searches: with 20 or more, one slow search is at most 5% and does not move the p95.
+      # With 10 the p95 is the slowest search.
       # Restart-aware counts: searches are rare and the bot restarts on a deploy.
       - alert: WojtusMemeSearchSlow
         expr: |
-          histogram_quantile(0.95, sum by (le)(sum_over_time(((wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"} - (((last_over_time(wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"}[10m] offset 1m) and on (job, instance) (wojtus_process_uptime_seconds{job="wojtusdiscord"} > 660)) or (wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"} offset 1m and on (job, instance) (wojtus_process_uptime_seconds{job="wojtusdiscord"} <= 660))) and on (job, instance) (wojtus_process_start_time_seconds{job="wojtusdiscord"} == last_over_time(wojtus_process_start_time_seconds{job="wojtusdiscord"}[10m] offset 1m))) >= 0) or (wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"} + 0))[1h:1m]))) > 2.5
+          histogram_quantile(0.95, sum by (le)(sum_over_time(((wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"} - (((last_over_time(wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"}[10m] offset 1m) and on (job, instance) (wojtus_process_uptime_seconds{job="wojtusdiscord"} > 660)) or (wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"} offset 1m and on (job, instance) (wojtus_process_uptime_seconds{job="wojtusdiscord"} <= 660))) and on (job, instance) (wojtus_process_start_time_seconds{job="wojtusdiscord"} == last_over_time(wojtus_process_start_time_seconds{job="wojtusdiscord"}[10m] offset 1m))) >= 0) or (wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"} + 0))[1h:1m]))) > 1
           and sum(sum_over_time(((wojtus_meme_search_duration_seconds_count{job="wojtusdiscord"} - (((last_over_time(wojtus_meme_search_duration_seconds_count{job="wojtusdiscord"}[10m] offset 1m) and on (job, instance) (wojtus_process_uptime_seconds{job="wojtusdiscord"} > 660)) or (wojtus_meme_search_duration_seconds_count{job="wojtusdiscord"} offset 1m and on (job, instance) (wojtus_process_uptime_seconds{job="wojtusdiscord"} <= 660))) and on (job, instance) (wojtus_process_start_time_seconds{job="wojtusdiscord"} == last_over_time(wojtus_process_start_time_seconds{job="wojtusdiscord"}[10m] offset 1m))) >= 0) or (wojtus_meme_search_duration_seconds_count{job="wojtusdiscord"} + 0))[1h:1m])) >= 20
         for: 10m
         labels:
@@ -280,7 +279,7 @@ groups:
           service: wojtusdiscord
         annotations:
           summary: "Meme search p95 is {{ $value | humanizeDuration }}"
-          description: "More than 5% of at least 20 searches in one hour took longer than 2.5 s. Normal is 1.5 to 1.9 s (issue #401), which reads as a p95 of 1.75 to 2 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table)."
+          description: "More than 5% of at least 20 searches in one hour took longer than 1 s. Normal is 0.05 to 0.6 s, which reads as a p95 of at most 0.75 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table). Above 1 s for queries of common words is the speed before PR #540: check that the search still uses its indexes and parallel workers."
 
       # Any failed write. The alert stays for 15 minutes after the last one.
       - alert: WojtusMemeSearchLogWriteFailed

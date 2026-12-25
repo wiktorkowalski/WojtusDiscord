@@ -2183,7 +2183,7 @@
           "values": false
         }
       },
-      "description": "95th percentile request duration per route over the range. Yellow from 3 s, red from 5 s: the meme search route takes 1.5 to 1.9 s (see Conversation & Memes), and its p95 reads up to 2 s because the buckets near it end at 1.5, 2 and 3 s. Scrapes of /metrics and health checks of /health are left out. The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up."
+      "description": "95th percentile request duration per route over the range. Yellow from 3 s, red from 5 s. The meme search route normally takes under 0.6 s (see Conversation & Memes). Scrapes of /metrics and health checks of /health are left out. The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up."
     },
     {
       "type": "timeseries",

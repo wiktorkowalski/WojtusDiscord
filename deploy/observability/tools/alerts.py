@@ -218,11 +218,11 @@ b += rule("WojtusConversationUsageAlert",
           "Conversation cost cap {{ $labels.cap }} was crossed",
           "The bot's own cost-cap alert fired in the last hour. Read the usage_alerts table and decide whether to keep the assistant on.")
 b += rule("WojtusMemeSearchSlow",
-          f"""histogram_quantile(0.95, sum by (le)({xi(MS + '_bucket', '', '1h')})) > 2.5
+          f"""histogram_quantile(0.95, sum by (le)({xi(MS + '_bucket', '', '1h')})) > 1
 and sum({xi(MS + '_count', '', '1h')}) >= 20""", "10m",
           "Meme search p95 is {{ $value | humanizeDuration }}",
-          "More than 5% of at least 20 searches in one hour took longer than 2.5 s. Normal is 1.5 to 1.9 s (issue #401), which reads as a p95 of 1.75 to 2 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table).",
-          "p95 above 2.5 s, at least 20 searches in one hour. Buckets step 0.25 s from 0.5 to 2 s, then\n2.5 and 3 s (PR #420): searches of 1.5 to 1.9 s read as a p95 of at most 2 s, and 2.5 s is a\nbucket bound, so the rule says 'more than 5% took longer than 2.5 s'.\nWhy not the mean (the rule until 2026-10-07: mean > 3 s, 10 searches): 24 searches of 1.66 s\nand 6 of 4 s have a mean of 2.13 s and a p95 of 3.75 s. The mean is silent until every search\ntakes twice its time.\nWhy 20 searches: with 20 or more, one slow search is at most 5% and does not move the p95\n(19 of 1.7 s and 1 of 6 s read 1.75 s). With 10 the p95 is the slowest search.\nRestart-aware counts: searches are rare and the bot restarts on a deploy.")
+          "More than 5% of at least 20 searches in one hour took longer than 1 s. Normal is 0.05 to 0.6 s, which reads as a p95 of at most 0.75 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table). Above 1 s for queries of common words is the speed before PR #540: check that the search still uses its indexes and parallel workers.",
+          "p95 above 1 s, at least 20 searches in one hour. Normal searches take 0.05 to 0.6 s (PR #540) and\nread as a p95 of at most 0.75 s, the end of their bucket. 1 s is a bucket bound, so the rule says\n'more than 5% took longer than 1 s'. The threshold was 2.5 s until 2026-12-25: a return to the old\n1.2 to 1.6 s would stay silent there.\nWhy not the mean: 24 searches of 0.25 s and 6 of 1.6 s have a mean of 0.52 s and a p95 of 1.69 s.\nWhy 20 searches: with 20 or more, one slow search is at most 5% and does not move the p95.\nWith 10 the p95 is the slowest search.\nRestart-aware counts: searches are rare and the bot restarts on a deploy.")
 b += rule("WojtusMemeSearchLogWriteFailed",
           f"sum({xi('wojtus_meme_search_log_writes_total', FAILED, '15m')}) > 0", None,
           '{{ $value | printf \\"%.0f\\" }} meme search log row(s) lost in 15 minutes',

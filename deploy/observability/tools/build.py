@@ -79,7 +79,7 @@ HANDLER = "wojtus_event_handler_duration_seconds"
 # For the percentile panels of a histogram in lib.REBUCKETED that has samples of the old bounds.
 SINCE = (" The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then,"
          " and buckets of two layouts do not add up.")
-ISSUE_401 = "[issue #401](https://github.com/wiktorkowalski/WojtusDiscord/issues/401)"
+PR_540 = "[PR #540](https://github.com/wiktorkowalski/WojtusDiscord/pull/540)"
 EX = (" A dot is one request with a trace (an exemplar): click it to open the trace in Tempo."
       " Only a request inside a kept trace has one.")
 # Event types that arrive only when the bot connects: each start replays the guild.
@@ -674,7 +674,7 @@ def ai():
                    legend="{{command}}", thresholds=steps((GOOD, None), (WARN, 2.5), (CRIT, 3)),
                    desc="95th percentile from the creation of the interaction to the end of the command, over the"
                         " range. An estimate from buckets: 50 ms to 10 s, in steps of 0.25 s from 0.5 to 2 s."
-                        " meme and meme_page run a meme search: 1.5 to 2 s is normal for them. Yellow from"
+                        " meme and meme_page run a meme search, normally under 0.6 s. Yellow from"
                         " 2.5 s, red from 3 s: Discord drops an interaction with no answer after 3 s."), 5, 8)
     d.add(bars("Searches rejected (429)",
                [q(f"sum by (reason)({xi('wojtus_meme_dashboard_rejections_total')})", "{{reason}}")],
@@ -685,13 +685,14 @@ def ai():
     SD = M + "search_duration_seconds"
     SP = M + "search_phase_duration_seconds"
     LW = M + "search_log_writes_total"
-    # Measured on prod: 1.5 to 1.9 s per search (mean 1.58 s; 1.66 s after PR #420). Buckets step
-    # 0.25 s from 0.5 to 2 s, then 2.5 and 3 s: the p95 of normal searches reads 1.75 to 2 s.
-    # Yellow from 2.5 s: the WojtusMemeSearchSlow alert (p95 above 2.5 s). Red from 3 s: the time
+    # Measured on prod after PR #540 (2026-12-25, the SQL alone, 8 queries): 0.05 to 0.55 s. A
+    # query of common words took 1.2 to 1.6 s before it. The p95 of normal searches reads at most
+    # 0.75 s, the end of their bucket.
+    # Yellow from 1 s: the WojtusMemeSearchSlow alert (p95 above 1 s). Red from 3 s: the time
     # Discord gives an interaction.
-    lat_t = steps((GOOD, None), (WARN, 2.5), (CRIT, 3))
-    norm = f" Normal is 1.5 to 1.9 s: the SQL phase is slow, {ISSUE_401} is the ticket for it."
-    marks = " Yellow from 2.5 s (the alert on the p95), red from 3 s (the time Discord gives an interaction)."
+    lat_t = steps((GOOD, None), (WARN, 1), (CRIT, 3))
+    norm = f" Normal is 0.05 to 0.6 s. A query of common words took 1.2 to 1.6 s before {PR_540}."
+    marks = " Yellow from 1 s (the alert on the p95), red from 3 s (the time Discord gives an interaction)."
     d.row("Meme search")
     d.add(stat("Searches", f"sum({xi(M + 'searches_total', '', R)})", decimals=0, no_value="0",
                desc="Meme searches in the range, every caller. A press of a paging button is a search too."
@@ -701,12 +702,12 @@ def ai():
                     + norm + marks), 4, 4)
     d.add(stat("Search latency p50", hqx(0.5, SD), unit="s", decimals=2, thresholds=lat_t, no_value="n/a",
                desc="Median over the range: half of the searches were faster. An estimate from buckets"
-                    " that step 0.25 s from 0.5 to 2 s, so it is right to about 0.25 s." + norm + SINCE), 4, 4)
+                    " (0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1 s), so it is right to about 0.2 s." + norm + SINCE), 4, 4)
     d.add(stat("Search latency p95", hqx(0.95, SD), unit="s", decimals=2, thresholds=lat_t, no_value="n/a",
                desc="95th percentile over the range: 1 search in 20 was slower. An estimate from buckets"
-                    " that step 0.25 s from 0.5 to 2 s, then 2.5, 3, 4, 5, 7.5, 10 s. Normal searches of 1.5"
-                    " to 1.9 s read 1.75 to 2 s. With few searches it is close to the slowest one."
-                    " Above 2.5 s: more than 5% of the searches took longer than 2.5 s." + norm + marks
+                    " (0.05, 0.1, 0.2, 0.3, 0.5 s, steps of 0.25 s to 2 s, then 2.5, 3, 4, 5, 7.5, 10 s)."
+                    " Normal searches read at most 0.75 s. With few searches it is close to the slowest one."
+                    " Above 1 s: more than 5% of the searches took longer than 1 s." + norm + marks
                     + SINCE), 4, 4)
     d.add(stat("Searches with no hit",
                f"sum({xi(M + 'search_results_bucket', LE_ZERO, R)}) / sum({xi(M + 'search_results_count', '', R)})",
@@ -722,9 +723,9 @@ def ai():
              unit="s", points="always", min_interval="1m", threshold=lat_t,
              colors={"p50": BLUE, "p95": ORANGE, "p99": PINK, "mean": PURPLE},
              desc="Time one meme search takes (tokenize and SQL; the map phase runs after it), for the"
-                  " searches in each interval. The lines mark 2.5 s (the alert on the p95) and 3 s (the"
+                  " searches in each interval. The lines mark 1 s (the alert on the p95) and 3 s (the"
                   " time Discord gives an interaction). The mean is exact; the percentiles are estimates"
-                  " from buckets that step 0.25 s from 0.5 to 2 s. One point per interval with a search:"
+                  " from buckets: 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1 s and up. One point per interval with a search:"
                   " with one search in the interval, every percentile reads the top of its bucket."
                   + norm + SINCE + EX), 8, 10)
     d.add(bars("Mean search time by phase", [q(meanx(SP, rng=IV, by="phase"), "{{phase}}")],
@@ -732,12 +733,12 @@ def ai():
                " interval wide: zoom in, or read the two bar gauges below for the whole range."
                " tokenize = split the query in memory, sql = the Postgres query, map = build the hits in"
                " memory. tokenize plus sql is the search latency on the left; if sql is the tall part,"
-               " the time is in Postgres (issue #401).", unit="s", decimals=None, colors=PHASE_COLORS), 8, 10)
+               " the time is in Postgres (load, query plan, a larger table).", unit="s", decimals=None, colors=PHASE_COLORS), 8, 10)
     d.add(ts("Search phase p95", [q(hqx(0.95, SP, rng=IV, by="phase"), "{{phase}}", exemplar=True)],
              unit="s", points="always", min_interval="1m", colors=PHASE_COLORS, log_y=True,
              desc="95th percentile of each phase, for the searches in each interval, on a log axis: the"
                   " phases differ by a factor of 1000 and more. An estimate from buckets: 0.1 ms to 10 s,"
-                  " in steps of 0.25 s from 0.5 to 2 s, where the SQL time is." + SINCE + EX), 8, 10)
+                  " for the SQL time 0.05, 0.1, 0.25, 0.5, 0.75, 1 s and up." + SINCE + EX), 8, 10)
     d.add(bargauge("Phase share of search time",
                    f"sum by (phase)({xi(SP + '_sum', '', R)}) / scalar(sum({xi(SP + '_sum', '', R)}))",
                    unit="percentunit", legend="{{phase}}", decimals=1, vmax=1,
@@ -759,7 +760,7 @@ def ai():
                "Meme searches per interval, by the kind of caller. 'Tester' is the dashboard."), 8, 8)
     d.add(ts("Mean search latency by caller", [q(meanx(SD, rng=IV, by="caller"), "{{caller}}")], unit="s",
              points="always", min_interval="1m", threshold=lat_t,
-             desc="Mean time of one meme search per interval, by caller. The lines mark 2.5 s and 3 s."
+             desc="Mean time of one meme search per interval, by caller. The lines mark 1 s and 3 s."
                   + norm), 8, 8)
     d.add(bars("Search log writes", [q(f"sum by (outcome)({xi(LW)})", "{{outcome}}")],
                "Rows of the meme search log per interval: written, or failed. One row per search. A failed"
@@ -865,8 +866,7 @@ def runtime():
     d.add(bargauge("Request p95 by route", f"sort_desc({hqx(0.95, HS, NOT_PROBE, R, by='http_route')} > 0)", unit="s",
                    legend="{{http_route}}", thresholds=steps((GOOD, None), (WARN, 3), (CRIT, 5)),
                    desc="95th percentile request duration per route over the range. Yellow from 3 s, red"
-                        " from 5 s: the meme search route takes 1.5 to 1.9 s (see Conversation & Memes), and"
-                        " its p95 reads up to 2 s because the buckets near it end at 1.5, 2 and 3 s."
+                        " from 5 s. The meme search route normally takes under 0.6 s (see Conversation & Memes)."
                         + probe_note + SINCE), 8, 9)
     d.add(bars("Responses per minute by status code",
                [q(f"sum by (http_response_status_code)({xi(HSN, NOT_PROBE)}){PER_MIN}", "{{http_response_status_code}}")],

@@ -202,9 +202,9 @@ tests:
             exp_annotations:
               summary: "30 unresolved channel foreign keys in 15 minutes"
               description: "FkResolver could not find a required channel row, so the events that need it were not written. A few after a start are normal (the entity sync is not done yet); a burst means the sync failed. Check the bot log and failed_events."
-  # Round 3 and 4. Meme search at its normal speed, in the buckets of PR #420: 20 searches of
-  # 1.66 s in (1.5, 1.75], 10 of 1.9 s in (1.75, 2], and one slow search of 6 s in (5, 7.5].
-  # 31 searches in 30 minutes: the p95 reads 1.99 s, the slow one is 3% and does not move it.
+  # Round 3 and 4. Meme search at its normal speed, after PR #540: 20 searches of 0.25 s in
+  # (0.2, 0.3], 10 of 0.55 s in (0.5, 0.75], and one slow search of 6 s in (5, 7.5].
+  # 31 searches in 30 minutes: the p95 reads 0.74 s, the slow one is 3% and does not move it.
   # Every search log row is written. The dashboard caps answer 503 by design. Nothing fires.
   - interval: 1m
     input_series:
@@ -212,10 +212,20 @@ tests:
         values: '1000x90'
       - series: 'wojtus_process_uptime_seconds{job="wojtusdiscord",instance="b"}'
         values: '5000+60x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="0.2"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="0.3"}'
+        values: '0+1x20 20x70'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="0.5"}'
+        values: '0+1x20 20x70'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="0.75"}'
+        values: '0+1x20 20x70'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="1.0"}'
+        values: '0+1x20 20x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="1.25"}'
-        values: '0x90'
+        values: '0+1x20 20x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="1.5"}'
-        values: '0x90'
+        values: '0+1x20 20x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="1.75"}'
         values: '0+1x20 20x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Tester",le="2.0"}'
@@ -237,13 +247,23 @@ tests:
       - series: 'wojtus_meme_search_duration_seconds_count{job="wojtusdiscord",instance="b",caller="Tester"}'
         values: '0+1x20 20x70'
       - series: 'wojtus_meme_search_duration_seconds_sum{job="wojtusdiscord",instance="b",caller="Tester"}'
-        values: '0+1.66x20 33.2x70'
+        values: '0+0.25x20 5x70'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.2"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.3"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.5"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.75"}'
+        values: '0x10 0+1x10 10x70'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.0"}'
+        values: '0x10 0+1x10 10x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.25"}'
-        values: '0x90'
+        values: '0x10 0+1x10 10x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.5"}'
-        values: '0x90'
+        values: '0x10 0+1x10 10x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.75"}'
-        values: '0x90'
+        values: '0x10 0+1x10 10x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="2.0"}'
         values: '0x10 0+1x10 10x70'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="2.5"}'
@@ -263,7 +283,17 @@ tests:
       - series: 'wojtus_meme_search_duration_seconds_count{job="wojtusdiscord",instance="b",caller="Slash"}'
         values: '0x10 0+1x10 10x70'
       - series: 'wojtus_meme_search_duration_seconds_sum{job="wojtusdiscord",instance="b",caller="Slash"}'
-        values: '0x10 0+1.9x10 19x70'
+        values: '0x10 0+0.55x10 5.5x70'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.2"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.3"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.5"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.75"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.0"}'
+        values: '0x90'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.25"}'
         values: '0x90'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.5"}'
@@ -313,16 +343,12 @@ tests:
       - {eval_time: 20m, exp_alerts: [], alertname: WojtusApiServerErrors}
       - {eval_time: 30m, exp_alerts: [], alertname: WojtusApiServerErrors}
     promql_expr_test:
-      # what the rule compares with 2.5 s: rank 29.45 of 31 is in (1.75, 2]
+      # what the rule compares with 1 s: rank 29.45 of 31 is in (0.5, 0.75]
       - expr: 'histogram_quantile(0.95, sum by (le)(increase(wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord"}[1h])))'
         eval_time: 30m
-        exp_samples: [{labels: '{}', value: 1.98625}]
-      # the buckets until PR #420 (1 s, 2.5 s) read 2.4 s for the same searches
-      - expr: 'histogram_quantile(0.95, sum by (le)(increase(wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",le=~"2.5|[+]Inf"}[1h]))) > bool 2.3'
-        eval_time: 30m
-        exp_samples: [{labels: '{}', value: 1}]
-  # Round 3 and 4, real problems. Meme search: 24 searches of 1.66 s and 6 of 4 s. The mean is
-  # 2.13 s (the mean rule, > 3 s, was silent); the p95 reads 3.75 s and the rule fires. A search
+        exp_samples: [{labels: '{}', value: 0.73625}]
+  # Round 3 and 4, real problems. Meme search: 24 searches of 0.25 s and 6 of 1.6 s, the
+  # speed of common words before PR #540. The mean is 0.52 s; the p95 reads 1.69 s and the rule fires. A search
   # log row is lost at 20m. A dashboard answer that stays busy, an API that throws.
   - interval: 1m
     input_series:
@@ -330,10 +356,20 @@ tests:
         values: '1000x90'
       - series: 'wojtus_process_uptime_seconds{job="wojtusdiscord",instance="b"}'
         values: '5000+60x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.2"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.3"}'
+        values: '0+1x24 24x66'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.5"}'
+        values: '0+1x24 24x66'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="0.75"}'
+        values: '0+1x24 24x66'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.0"}'
+        values: '0+1x24 24x66'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.25"}'
-        values: '0x90'
+        values: '0+1x24 24x66'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.5"}'
-        values: '0x90'
+        values: '0+1x24 24x66'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="1.75"}'
         values: '0+1x24 24x66'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="Slash",le="2.0"}'
@@ -355,19 +391,29 @@ tests:
       - series: 'wojtus_meme_search_duration_seconds_count{job="wojtusdiscord",instance="b",caller="Slash"}'
         values: '0+1x24 24x66'
       - series: 'wojtus_meme_search_duration_seconds_sum{job="wojtusdiscord",instance="b",caller="Slash"}'
-        values: '0+1.66x24 39.84x66'
+        values: '0+0.25x24 6x66'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.2"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.3"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.5"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="0.75"}'
+        values: '0x90'
+      - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.0"}'
+        values: '0x90'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.25"}'
         values: '0x90'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.5"}'
         values: '0x90'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="1.75"}'
-        values: '0x90'
+        values: '0+1x6 6x84'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="2.0"}'
-        values: '0x90'
+        values: '0+1x6 6x84'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="2.5"}'
-        values: '0x90'
+        values: '0+1x6 6x84'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="3.0"}'
-        values: '0x90'
+        values: '0+1x6 6x84'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="4.0"}'
         values: '0+1x6 6x84'
       - series: 'wojtus_meme_search_duration_seconds_bucket{job="wojtusdiscord",instance="b",caller="PageButton",le="5.0"}'
@@ -381,7 +427,7 @@ tests:
       - series: 'wojtus_meme_search_duration_seconds_count{job="wojtusdiscord",instance="b",caller="PageButton"}'
         values: '0+1x6 6x84'
       - series: 'wojtus_meme_search_duration_seconds_sum{job="wojtusdiscord",instance="b",caller="PageButton"}'
-        values: '0+4x6 24x84'
+        values: '0+1.6x6 9.6x84'
       - series: 'wojtus_meme_search_log_writes_total{job="wojtusdiscord",instance="b",outcome="written"}'
         values: '_ 1+1x28 29x60'
       - series: 'wojtus_meme_search_log_writes_total{job="wojtusdiscord",instance="b",outcome="failed"}'
@@ -400,8 +446,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, service: wojtusdiscord}
             exp_annotations:
-              summary: "Meme search p95 is 3.75s"
-              description: "More than 5% of at least 20 searches in one hour took longer than 2.5 s. Normal is 1.5 to 1.9 s (issue #401), which reads as a p95 of 1.75 to 2 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table)."
+              summary: "Meme search p95 is 1.688s"
+              description: "More than 5% of at least 20 searches in one hour took longer than 1 s. Normal is 0.05 to 0.6 s, which reads as a p95 of at most 0.75 s. Open the Conversation & Memes dashboard, panel 'Mean search time by phase': a tall sql phase means Postgres (load, query plan, a larger table). Above 1 s for queries of common words is the speed before PR #540: check that the search still uses its indexes and parallel workers."
       # the searches leave the 1 h window: the alert clears
       - {eval_time: 89m, exp_alerts: [], alertname: WojtusMemeSearchSlow}
       # a lost search log row creates its series: fires at once, clears after the 15 m window

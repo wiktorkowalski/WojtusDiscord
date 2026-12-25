@@ -2838,7 +2838,7 @@
           "values": false
         }
       },
-      "description": "95th percentile from the creation of the interaction to the end of the command, over the range. An estimate from buckets: 50 ms to 10 s, in steps of 0.25 s from 0.5 to 2 s. meme and meme_page run a meme search: 1.5 to 2 s is normal for them. Yellow from 2.5 s, red from 3 s: Discord drops an interaction with no answer after 3 s."
+      "description": "95th percentile from the creation of the interaction to the end of the command, over the range. An estimate from buckets: 50 ms to 10 s, in steps of 0.25 s from 0.5 to 2 s. meme and meme_page run a meme search, normally under 0.6 s. Yellow from 2.5 s, red from 3 s: Discord drops an interaction with no answer after 3 s."
     },
     {
       "type": "timeseries",
@@ -3095,7 +3095,7 @@
               },
               {
                 "color": "#fab219",
-                "value": 2.5
+                "value": 1
               },
               {
                 "color": "#d03b3b",
@@ -3126,7 +3126,7 @@
         "showPercentChange": false,
         "percentChangeColorMode": "standard"
       },
-      "description": "Mean time of one meme search over the range: the sum divided by the count, so exact. Normal is 1.5 to 1.9 s: the SQL phase is slow, [issue #401](https://github.com/wiktorkowalski/WojtusDiscord/issues/401) is the ticket for it. Yellow from 2.5 s (the alert on the p95), red from 3 s (the time Discord gives an interaction)."
+      "description": "Mean time of one meme search over the range: the sum divided by the count, so exact. Normal is 0.05 to 0.6 s. A query of common words took 1.2 to 1.6 s before [PR #540](https://github.com/wiktorkowalski/WojtusDiscord/pull/540). Yellow from 1 s (the alert on the p95), red from 3 s (the time Discord gives an interaction)."
     },
     {
       "type": "stat",
@@ -3171,7 +3171,7 @@
               },
               {
                 "color": "#fab219",
-                "value": 2.5
+                "value": 1
               },
               {
                 "color": "#d03b3b",
@@ -3202,7 +3202,7 @@
         "showPercentChange": false,
         "percentChangeColorMode": "standard"
       },
-      "description": "Median over the range: half of the searches were faster. An estimate from buckets that step 0.25 s from 0.5 to 2 s, so it is right to about 0.25 s. Normal is 1.5 to 1.9 s: the SQL phase is slow, [issue #401](https://github.com/wiktorkowalski/WojtusDiscord/issues/401) is the ticket for it. The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up."
+      "description": "Median over the range: half of the searches were faster. An estimate from buckets (0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1 s), so it is right to about 0.2 s. Normal is 0.05 to 0.6 s. A query of common words took 1.2 to 1.6 s before [PR #540](https://github.com/wiktorkowalski/WojtusDiscord/pull/540). The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up."
     },
     {
       "type": "stat",
@@ -3247,7 +3247,7 @@
               },
               {
                 "color": "#fab219",
-                "value": 2.5
+                "value": 1
               },
               {
                 "color": "#d03b3b",
@@ -3278,7 +3278,7 @@
         "showPercentChange": false,
         "percentChangeColorMode": "standard"
       },
-      "description": "95th percentile over the range: 1 search in 20 was slower. An estimate from buckets that step 0.25 s from 0.5 to 2 s, then 2.5, 3, 4, 5, 7.5, 10 s. Normal searches of 1.5 to 1.9 s read 1.75 to 2 s. With few searches it is close to the slowest one. Above 2.5 s: more than 5% of the searches took longer than 2.5 s. Normal is 1.5 to 1.9 s: the SQL phase is slow, [issue #401](https://github.com/wiktorkowalski/WojtusDiscord/issues/401) is the ticket for it. Yellow from 2.5 s (the alert on the p95), red from 3 s (the time Discord gives an interaction). The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up."
+      "description": "95th percentile over the range: 1 search in 20 was slower. An estimate from buckets (0.05, 0.1, 0.2, 0.3, 0.5 s, steps of 0.25 s to 2 s, then 2.5, 3, 4, 5, 7.5, 10 s). Normal searches read at most 0.75 s. With few searches it is close to the slowest one. Above 1 s: more than 5% of the searches took longer than 1 s. Normal is 0.05 to 0.6 s. A query of common words took 1.2 to 1.6 s before [PR #540](https://github.com/wiktorkowalski/WojtusDiscord/pull/540). Yellow from 1 s (the alert on the p95), red from 3 s (the time Discord gives an interaction). The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up."
     },
     {
       "type": "stat",
@@ -3532,7 +3532,7 @@
               },
               {
                 "color": "#fab219",
-                "value": 2.5
+                "value": 1
               },
               {
                 "color": "#d03b3b",
@@ -3620,7 +3620,7 @@
           "hideZeros": false
         }
       },
-      "description": "Time one meme search takes (tokenize and SQL; the map phase runs after it), for the searches in each interval. The lines mark 2.5 s (the alert on the p95) and 3 s (the time Discord gives an interaction). The mean is exact; the percentiles are estimates from buckets that step 0.25 s from 0.5 to 2 s. One point per interval with a search: with one search in the interval, every percentile reads the top of its bucket. Normal is 1.5 to 1.9 s: the SQL phase is slow, [issue #401](https://github.com/wiktorkowalski/WojtusDiscord/issues/401) is the ticket for it. The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up. A dot is one request with a trace (an exemplar): click it to open the trace in Tempo. Only a request inside a kept trace has one.",
+      "description": "Time one meme search takes (tokenize and SQL; the map phase runs after it), for the searches in each interval. The lines mark 1 s (the alert on the p95) and 3 s (the time Discord gives an interaction). The mean is exact; the percentiles are estimates from buckets: 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1 s and up. One point per interval with a search: with one search in the interval, every percentile reads the top of its bucket. Normal is 0.05 to 0.6 s. A query of common words took 1.2 to 1.6 s before [PR #540](https://github.com/wiktorkowalski/WojtusDiscord/pull/540). The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up. A dot is one request with a trace (an exemplar): click it to open the trace in Tempo. Only a request inside a kept trace has one.",
       "interval": "1m"
     },
     {
@@ -3765,7 +3765,7 @@
           "hideZeros": false
         }
       },
-      "description": "Where the time of a search goes: mean time of each phase per interval, stacked. A bar is one interval wide: zoom in, or read the two bar gauges below for the whole range. tokenize = split the query in memory, sql = the Postgres query, map = build the hits in memory. tokenize plus sql is the search latency on the left; if sql is the tall part, the time is in Postgres (issue #401).",
+      "description": "Where the time of a search goes: mean time of each phase per interval, stacked. A bar is one interval wide: zoom in, or read the two bar gauges below for the whole range. tokenize = split the query in memory, sql = the Postgres query, map = build the hits in memory. tokenize plus sql is the search latency on the left; if sql is the tall part, the time is in Postgres (load, query plan, a larger table).",
       "interval": "1m"
     },
     {
@@ -3909,7 +3909,7 @@
           "hideZeros": false
         }
       },
-      "description": "95th percentile of each phase, for the searches in each interval, on a log axis: the phases differ by a factor of 1000 and more. An estimate from buckets: 0.1 ms to 10 s, in steps of 0.25 s from 0.5 to 2 s, where the SQL time is. The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up. A dot is one request with a trace (an exemplar): click it to open the trace in Tempo. Only a request inside a kept trace has one.",
+      "description": "95th percentile of each phase, for the searches in each interval, on a log axis: the phases differ by a factor of 1000 and more. An estimate from buckets: 0.1 ms to 10 s, for the SQL time 0.05, 0.1, 0.25, 0.5, 0.75, 1 s and up. The percentiles count from 2026-10-07 01:27 UTC: the bot changed the bucket bounds then, and buckets of two layouts do not add up. A dot is one request with a trace (an exemplar): click it to open the trace in Tempo. Only a request inside a kept trace has one.",
       "interval": "1m"
     },
     {
@@ -4422,7 +4422,7 @@
               },
               {
                 "color": "#fab219",
-                "value": 2.5
+                "value": 1
               },
               {
                 "color": "#d03b3b",
@@ -4449,7 +4449,7 @@
           "hideZeros": false
         }
       },
-      "description": "Mean time of one meme search per interval, by caller. The lines mark 2.5 s and 3 s. Normal is 1.5 to 1.9 s: the SQL phase is slow, [issue #401](https://github.com/wiktorkowalski/WojtusDiscord/issues/401) is the ticket for it.",
+      "description": "Mean time of one meme search per interval, by caller. The lines mark 1 s and 3 s. Normal is 0.05 to 0.6 s. A query of common words took 1.2 to 1.6 s before [PR #540](https://github.com/wiktorkowalski/WojtusDiscord/pull/540).",
       "interval": "1m"
     },
     {
