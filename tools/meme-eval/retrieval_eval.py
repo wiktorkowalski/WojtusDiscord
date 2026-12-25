@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Retrieval eval for meme search (#370): owner-style queries against the real search SQL.
 
-The SQL in rank_sql is MemeSearchService.SearchAsync, copied verbatim apart from inlined
-parameters and the four columns the service projects for its search log (#384), which take no
-part in the ranking. The trigram threshold of the <% filter (#401) is set once per psql session
+The SQL in rank_sql gives the ranking of MemeSearchService.SearchAsync: the same filter, score and
+order. The service computes the two score parts in a CTE and sets planner settings, for speed only,
+so the SQL text differs and a time measured here is not the time of the service. The trigram threshold of the <% filter (#401) is set once per psql session
 here, per transaction there. Keep the two in step: a change to the ranking there must be repeated here.
 STOP_WORDS is MemeSearchService.RankStopWords. search_text comes from the database: since #431 it has
 no description_en, so a corpus copy migrated before #431 still scores with the old text.
